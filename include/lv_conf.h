@@ -36,7 +36,7 @@
 // Fonts: Montserrat with æøå and European accents (tools/gen_lvgl_font.py); LVGL's
 // own Montserrat 14 is only used as the fallback for the symbols (LV_SYMBOL_*).
 #define LV_FONT_MONTSERRAT_14 1
-#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(dm_font_12) LV_FONT_DECLARE(dm_font_14) LV_FONT_DECLARE(dm_font_20) LV_FONT_DECLARE(dm_emoji_14) LV_FONT_DECLARE(dm_emoji_color)
+#define LV_FONT_CUSTOM_DECLARE LV_FONT_DECLARE(dm_font_12) LV_FONT_DECLARE(dm_font_14) LV_FONT_DECLARE(dm_font_16) LV_FONT_DECLARE(dm_font_20) LV_FONT_DECLARE(dm_emoji_14) LV_FONT_DECLARE(dm_emoji_color)
 #define LV_FONT_DEFAULT &dm_font_14
 #define LV_TXT_ENC LV_TXT_ENC_UTF8
 // Break lines only at spaces and punctuation, not at '_' and '-': names such as "DualMesh_Anna" and

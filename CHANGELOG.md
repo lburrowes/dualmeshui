@@ -3,6 +3,28 @@
 What is added, changed and fixed in each DualMesh firmware release. The newest version is at the
 top. A release is only built when its version has a section here (`tools/release.py check`).
 
+## [0.1.12] - unreleased
+
+### Added
+- Home: the new start screen with six large tiles (Channels, Contacts, Map, Radio, SOS, Settings),
+  a status line (time, MeshCore/Meshtastic on or off, battery) and unread counts on the tiles. Tap a
+  tile, press its key (C N M R S), or move the trackball and click.
+- Quick replies in the chat ("OK", "On my way", "Where?" and your GPS position): one tap sends.
+  A Send button next to the input.
+- Alt+H goes Home from anywhere.
+
+### Changed
+- Touch first: the 22 px tab bar is replaced by a 36 px header with a back button (list → Home,
+  chat → list, a subscreen → where it was opened from) and the screen's title; tapping the title of a
+  chat opens the channel's/contact's menu (was the title line).
+- Contacts and Channels have tall rows with a blue MC / amber MT tag, and one tap opens the chat
+  (before: one tap selected, a second opened). The selection bar is only shown while the trackball
+  is used.
+- The map's buttons are larger (44 px); the OpenStreetMap credit moved to the bottom left.
+- Backspace on the map goes Home (was the tab bar); left from the first tab with the trackball goes
+  Home. Settings shows 6 rows (the header is taller).
+- A full-screen QR code (Bug report) closes with a tap.
+
 ## [0.1.11] - 2026-12-07
 
 ### Added

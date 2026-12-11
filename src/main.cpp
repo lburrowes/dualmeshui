@@ -2553,6 +2553,14 @@ static void startNets() {
     dm::DLOG.dbg("[POWER] CPU %lu MHz (screen %s)\n", (unsigned long)getCpuFrequencyMhz(),
                     screen_on ? "on" : "off");
   });
+  // The Home screen's status line: battery in % (a rough LiPo curve from the voltage), 101 = on USB.
+  g_ui.setBatteryFn([]() -> int {
+    if (usbSource() != 0) return 101;
+    const float v = batteryVolts();
+    if (v < 2.5f) return -1;  // no battery measurement
+    const int pct = int((v - 3.30f) * 100.0f / (4.15f - 3.30f) + 0.5f);
+    return pct < 0 ? 0 : pct > 100 ? 100 : pct;
+  });
   {  // geocaches (GPX files on SD)
     const uint32_t t0 = millis();
     g_caches.load(g_store.mounted());

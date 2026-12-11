@@ -16,6 +16,12 @@
 //   the input; trackball left/right browses (the character changes at once),
 //   tapping a character selects it, the next key/click confirms.
 //   Touch: tapping the tabs at the top changes the screen.
+// Touch-first layout (11 Dec 2026): the start screen is Home, six large tiles (Channels, Contacts, Map,
+// Radio = Status, SOS, Settings; keys C N M R S, trackball + click). The tab bar is replaced by a 36 px
+// header with a back button (list -> Home, chat -> list, subscreen -> where it was opened from) and
+// the screen's title; Alt+H goes Home from anywhere. Lists have tall rows (one tap opens), the chat has
+// quick replies and a Send button, and the map's buttons are larger. The trackball still works as before
+// (left from the first tab = Home).
 // Runs in the loop() task.
 #pragma once
 #include <cstdint>
@@ -39,6 +45,9 @@ namespace dm {
 
 class AppUi {
  public:
+  static constexpr int kHeaderH = 36;  // the header (back button + title), replaces the 22 px tab bar
+  static constexpr int kHomeTiles = 6;  // Home: Channels, Contacts, Map, Radio, SOS, Settings
+  static constexpr int kQuick = 4;      // quick replies in the chat (the last one = own location)
   using StatusViewFn = void (*)(PanelView& v);  // Status as LVGL rows (all; the panel scrolls)
   struct Settings {
     uint8_t sensitivity = 5;  // 1..10 (spec: standard 5)
@@ -76,6 +85,8 @@ class AppUi {
   void setTracksPanel(Panel* p) { tracks_panel_ = p; }
   // Called when the screen turns on (true) or off (false); main.cpp changes the CPU speed.
   void setPowerFn(void (*f)(bool screen_on)) { power_fn_ = f; }
+  // Battery level for the Home screen's status line: 0..100 %, or -1 = unknown (nullptr = not shown).
+  void setBatteryFn(int (*f)()) { battery_fn_ = f; }
   bool screenIsOff() const { return screen_off_; }
   // Short message (as after sending), e.g. when a background download is done.
   void notify(const char* msg);
@@ -133,7 +144,8 @@ class AppUi {
 
  private:
   // The tabs are ScrChannels..ScrSettings in that order (Channel | Contact | Map | Settings).
-  enum Screen : uint8_t { ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrCount };
+  // ScrHome (the start screen) is after the tabs, so kFirstTab..ScrSettings stay the four tabs.
+  enum Screen : uint8_t { ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrHome, ScrCount };
   // Kortet (fase 7).
   MapView* map_ = nullptr;
   MapMarkersFn markers_ = nullptr;
@@ -248,6 +260,20 @@ class AppUi {
   void lvDrawChannels(const ChannelsUi::View& v);
   void lvDrawSettings();
   bool lvTap(int x, int y);
+  // Home (the start screen) and the header's back button.
+  int home_sel_ = 0;                    // the trackball's tile on Home
+  bool tb_nav_ = false;                 // the trackball was used last (lists show the selection bar)
+  bool panel_from_home_ = false;        // the open subscreen was opened from Home (back = Home)
+  int (*battery_fn_)() = nullptr;
+  void goHome();
+  void headerBack();
+  void openHomeTile(int i);
+  void sosAsk();                        // SOS tile: the same confirmation as holding the trackball
+  bool quickText(int i, char* out, size_t n);  // false = not available (no GPS for the location)
+  void sendQuick(int i);
+  void lvBuildHome();
+  void lvDrawHome();
+  bool lvHomeTap(int x, int y);
 
   StatusDisplay* d_ = nullptr;
   McNode* node_ = nullptr;
@@ -320,7 +346,7 @@ class AppUi {
   char tgt_name_[32] = "";
   uint32_t last_unread_ = 0;  // total number of unread (wakes the screen when it increases)
 
-  Screen scr_ = ScrChannels;  // start in the Channel list (22 Nov 2026); ScrChat is a subpage
+  Screen scr_ = ScrHome;  // start on Home (11 Dec 2026; before: the Channel list); ScrChat is a subpage
   // Navigation (22. nov 2026): fanelinjen -> liste -> chat.
   static constexpr int kTabs = 4;      // Kanal | Kontakt | Kort | Indst. (kFirstTab..ScrSettings)
   bool tab_focus_ = false;             // the cursor is in the tab bar

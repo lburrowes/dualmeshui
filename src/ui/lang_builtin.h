@@ -48,6 +48,9 @@ Could not delete %.20s	Kunne ikke slette %.20s
 %s (MC)	%s (MC)
 %s (MT)	%s (MT)
 DM %s (MT)	DM %s (MT)
+SOS is not available	SOS er ikke tilgængelig
+On my way	På vej
+Where?	Hvor?
 Sent to %.30s	Sendt til %.30s
 Not sent (Allow send is off?)	Ikke sendt (Må sende er fra?)
 Traceroute sent, waiting for reply	Traceroute sendt, venter på svar
@@ -61,6 +64,7 @@ Channel	Kanal
 Contact	Kontakt
 Map	Kort
 Settings	Indst.
+Home	Hjem
 SOS confirmation	SOS-bekræftelse
 New firmware	Ny firmware
 DualMesh %s is available on GitHub	DualMesh %s er klar på GitHub
@@ -146,13 +150,12 @@ No messages in this conversation yet	Ingen beskeder endnu i denne samtale
 !%s	!%s
 Me	Mig
 %s%.*s	%s%.*s
-Contacts (%d MeshCore, %d Meshtastic)	Kontakter (%d MeshCore, %d Meshtastic)
-Contacts (%d)	Kontakter (%d)
 No conversation selected	Ingen samtale valgt
+Channels	Kanaler
+Contacts	Kontakter
 > %s_	> %s_
-MC %s  flood  %s	MC %s  flood  %s
-MC %s  %u hop  %s	MC %s  %u hop  %s
-MT %s  %u hop  %s	MT %s  %u hop  %s
+%s  flood  %s	%s  flood  %s
+%s  %u hop  %s	%s  %u hop  %s
 > %s	> %s
 -> %s  %d m %s (%.0f°)	-> %s  %d m %s (%.0f°)
 -> %s  %.1f km %s (%.0f°)	-> %s  %.1f km %s (%.0f°)
@@ -161,6 +164,16 @@ Zoom %d  %.5f, %.5f%s	Zoom %d  %.5f, %.5f%s
 %s%s: %s_	%s%s: %s_
 Click/Enter on a contact: write DM	Klik/Enter på en kontakt: skriv DM
 Type to send to %s	Skriv for at sende til %s
+Type a message, then tap Send	Skriv en besked, og tryk Send
+%lu unread	%lu ulæste
+Up to date	Intet nyt
+%d heard	%d hørt
+GPS fix	GPS-fix
+No GPS fix	Intet GPS-fix
+Off	Fra
+ACTIVE	AKTIV
+Asks first	Spørger først
+All options	Alle valg
 Meshtastic app connected	Meshtastic-app forbundet
 Waiting for the Meshtastic app	Venter på Meshtastic-appen
 Name	Navn
@@ -270,7 +283,6 @@ Use the SD card in the right T-Deck,	Brug SD-kortet i den rigtige T-Deck,
 or reset DualMesh (R + JA, USB).	eller nulstil DualMesh (R + JA, USB).
 eFuse: key exists (block %d) and can be used	eFuse: nøgle findes (blok %d) og kan bruges
 eFuse: no key, %d free slots	eFuse: ingen nøgle, %d frie pladser
-Off	Fra
 Chip ID	Chip-ID
 Password	Kode
 plain text	almindelig tekst

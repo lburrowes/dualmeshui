@@ -3,6 +3,7 @@
 
 #include "storage/sd_log.h"
 #include "geo_text.h"
+#include "i18n.h"
 #include "net/channel_scan.h"
 #include "ui/contact_colors.h"
 #include "version.h"
@@ -169,7 +170,7 @@ void AppUi::tick() {
           dirty_ = true;
         }
       }
-      if (td_drag_ && scr_ == ScrMap && map_ && !menu_open_ && td_y_ >= 22) {  // not from the tab bar
+      if (td_drag_ && scr_ == ScrMap && map_ && !menu_open_ && td_y_ >= kHeaderH) {  // not from the header
         // The map follows the finger (as on a phone).
         const int mx = td_last_x_ - x, my = td_last_y_ - y;
         if (mx || my) {
@@ -256,7 +257,7 @@ void AppUi::tick() {
   }
   if (store_ && store_->version() != seen_version_) {
     seen_version_ = store_->version();
-    if (scr_ == ScrChat || scr_ == ScrContacts) dirty_ = true;
+    if (scr_ == ScrChat || scr_ == ScrContacts || scr_ == ScrHome) dirty_ = true;
   }
   if (note_[0] && t - note_ms_ > 4000) {
     note_[0] = 0;
@@ -336,6 +337,26 @@ void AppUi::handleKey(char c) {
     tab_focus_ = false;
     if (c == '\r' || c == '\n' || c == 0x08 || c == 0x7F) return;
   }
+  if (uint8_t(c) == (Keyboard::kAltFlag | 'h')) {  // Alt+H: Home from anywhere (h has no Alt symbol)
+    goHome();
+    return;
+  }
+  if (scr_ == ScrHome) {  // Home: one key per tile (C N M R S), Enter = the trackball's tile
+    const char k = char(uint8_t(c) & 0x7F);
+    static const char kKeys[kHomeTiles] = {'c', 'n', 'm', 'r', 0, 's'};
+    if (c == '\r' || c == '\n') {
+      openHomeTile(home_sel_);
+      return;
+    }
+    if (uint8_t(c) & Keyboard::kAltFlag) return;
+    for (int i = 0; i < kHomeTiles; ++i)
+      if (kKeys[i] && (k == kKeys[i] || k == kKeys[i] - 32)) {
+        home_sel_ = i;
+        openHomeTile(i);
+        return;
+      }
+    return;
+  }
   if (uint8_t(c) & Keyboard::kAltFlag) {  // Alt + letter: a symbol, only where text is typed
     handleAlt(char(uint8_t(c) & 0x7F));
     return;
@@ -413,7 +434,7 @@ void AppUi::handleKey(char c) {
 void AppUi::handleMapKey(char c) {
   if (!map_) return;
   if (c == 0x08 || c == 0x7F || c == 0x1B) {
-    tab_focus_ = true;
+    goHome();  // the map has no text field: Backspace = back (before: the tab bar)
   } else if (c == '+' || c == 'o' || c == 'O' || c == '=') {  // the O key has "+" printed on it
     map_->setZoom(map_->zoom() + 1);
   } else if (c == '-' || c == 'i' || c == 'I') {  // the I key has "-" printed on it
@@ -626,7 +647,12 @@ void AppUi::applyVariant(int idx) {
 
 void AppUi::handleTap(int x, int y) {
   dirty_ = true;
+  tb_nav_ = false;  // touch: no selection bar in the lists
   tab_focus_ = false;  // touch selects directly; the cursor in the tab bar is for the trackball
+  if (lv_panel_ && lvPanelTop() == 0) {  // a full-screen QR code (no header): a tap closes it
+    if (panelOn() && !sos_confirm_ && !upd_notice_) openPanel(nullptr);
+    return;
+  }
   if (lv_panel_ && y >= lvPanelTop()) {
     const int r = lvPanelRowAt(y);
     if (upd_notice_ && !sos_confirm_) {  // popup: row 0 = Update now, 1 = Later
@@ -771,6 +797,8 @@ void AppUi::openMtDm(uint32_t num, bool show) {
 
 void AppUi::openPanel(Panel* p) {
   if (panel_) panel_->clearClose();
+  const bool back_home = !p && panel_from_home_;  // closing a subscreen opened from Home
+  panel_from_home_ = false;
   panel_ = p;
   if (!p && menu_ && !menu_->changed()) menu_->load();  // the panel may have changed settings
   if (p) {
@@ -778,11 +806,16 @@ void AppUi::openPanel(Panel* p) {
     p->clearClose();
     p->onOpen();
   }
+  if (back_home) {
+    scr_ = ScrHome;
+    tab_focus_ = false;
+  }
   dirty_ = true;
 }
 
 void AppUi::switchTo(Screen s) {
   const Screen prev = scr_;
+  panel_from_home_ = false;
   if (s != prev || s != ScrSettings) panel_ = nullptr;  // a panel belongs to its tab (Settings/Map)
   menu_open_ = false;                      // the gear menu belongs to the open conversation
   if (s == ScrChat && prev != ScrChat) chat_parent_ = prev == ScrContacts ? ScrContacts : ScrChannels;
@@ -816,6 +849,90 @@ void AppUi::goBack() {
   if (scr_ != ScrChat) return;
   tab_focus_ = false;
   switchTo(chat_parent_);
+}
+
+void AppUi::goHome() {
+  tab_focus_ = false;
+  menu_open_ = false;
+  if (scr_ != ScrHome || panel_) switchTo(ScrHome);  // out of the chat: the draft is saved
+}
+
+// The header's back button: closes what is on top first (gear menu, popups), then one level back:
+// chat -> its list, a subscreen -> where it was opened from, a list/the map/Settings -> Home.
+void AppUi::headerBack() {
+  dirty_ = true;
+  tab_focus_ = false;
+  if (menu_open_) {
+    menuClose();
+  } else if (sos_confirm_) {  // back = cancel (SOS is only ever confirmed with Enter)
+    sos_confirm_ = false;
+    snprintf(note_, sizeof(note_), "SOS cancelled");
+    note_ms_ = millis();
+  } else if (upd_notice_) {
+    updNoticeChoose(1);  // Later
+  } else if (panelOn()) {
+    openPanel(nullptr);
+  } else if (scr_ == ScrChat) {
+    goBack();
+  } else {
+    goHome();
+  }
+}
+
+void AppUi::openHomeTile(int i) {
+  dirty_ = true;
+  switch (i) {
+    case 0: switchTo(ScrChannels); break;
+    case 1: switchTo(ScrContacts); break;
+    case 2: switchTo(ScrMap); break;
+    case 3:  // Radio: the status screen (both networks, the scheduler, GPS, battery)
+      openStatus();
+      panel_from_home_ = true;
+      break;
+    case 4: sosAsk(); break;
+    case 5: switchTo(ScrSettings); break;
+    default: break;
+  }
+}
+
+// The SOS tile: the same confirmation as holding the trackball for 5 s; only Enter confirms.
+void AppUi::sosAsk() {
+  if (!sos_set_) {
+    notify("SOS is not available");
+    return;
+  }
+  typing_ = false;
+  ov_n_ = 0;
+  sos_confirm_ = true;
+  sos_confirm_ms_ = millis();
+  dirty_ = true;
+  DLOG.println("[SOS] SOS tile tapped: waiting for confirmation (Enter)");
+}
+
+// Quick replies (the chat's row above the input): fixed texts in the UI language, and the last one is
+// the own GPS position (only when the GPS has a fix). Sent only on a tap, as if typed.
+bool AppUi::quickText(int i, char* out, size_t n) {
+  static const char* const kTexts[kQuick - 1] = {"OK", "On my way", "Where?"};
+  if (i >= 0 && i < kQuick - 1) {
+    char buf[64];
+    snprintf(out, n, "%s", i18n::tr(kTexts[i], buf, sizeof(buf)));  // tr returns the key itself if untranslated
+    return true;
+  }
+  if (i == kQuick - 1 && markers_) {
+    MapMarker m[1];
+    if (markers_(m, 1) > 0 && m[0].kind == 0) return geo::formatLoc(out, n, m[0].lat, m[0].lon) > 0;
+  }
+  return false;
+}
+
+void AppUi::sendQuick(int i) {
+  if (typing_ || in_len_) return;  // only with an empty field (typed text is never replaced)
+  char t[64];
+  if (!quickText(i, t, sizeof(t))) return;
+  snprintf(in_, sizeof(in_), "%s", t);
+  in_len_ = uint16_t(std::strlen(in_));
+  typing_ = true;
+  send();
 }
 
 void AppUi::draftSave() {
@@ -948,6 +1065,7 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
   }
   acc_x_ += dx;
   acc_y_ += dy;
+  if (e.dx || e.dy || e.click) tb_nav_ = true;  // the lists show the selection bar again
   if (upd_notice_ && !sos_confirm_) {  // popup about new firmware: up/down selects, click runs
     while (acc_y_ >= pps || acc_y_ <= -pps) {
       const int step = acc_y_ > 0 ? 1 : -1;
@@ -1039,6 +1157,27 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     }
     return;
   }
+  if (scr_ == ScrHome) {  // Home: the trackball moves between the 3 x 2 tiles, click opens
+    const int dzh = set_.deadzone < 1 ? 1 : set_.deadzone;
+    if (acc_x_ >= dzh * pps || acc_x_ <= -dzh * pps) {
+      const int dir = acc_x_ > 0 ? 1 : -1;
+      acc_x_ = 0;
+      lockAxis(1);
+      const int col = home_sel_ % 3 + dir;
+      if (col >= 0 && col < 3) home_sel_ += dir;
+      dirty_ = true;
+    }
+    while (acc_y_ >= pps || acc_y_ <= -pps) {
+      const int step = acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= step * pps;
+      lockAxis(2);
+      const int row = home_sel_ / 3 + step;
+      if (row >= 0 && row < 2) home_sel_ += step * 3;
+      dirty_ = true;
+    }
+    if (e.click) openHomeTile(home_sel_);
+    return;
+  }
   // In the menu left/right is used to change a value or to choose Save/Cancel.
   if (scr_ == ScrSettings && menu_ && menu_->wantsX()) {
     while (acc_x_ >= pps || acc_x_ <= -pps) {
@@ -1085,7 +1224,9 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     const int dir = acc_x_ > 0 ? 1 : -1;
     lockAxis(1);
     acc_x_ = 0;
-    if (tab_focus_) {
+    if (tab_focus_ && dir < 0 && scr_ == kFirstTab) {
+      goHome();  // left from the first tab: Home
+    } else if (tab_focus_) {
       switchTo(Screen(kFirstTab + (scr_ - kFirstTab + kTabs + dir) % kTabs));
       tab_focus_ = true;
     } else if (scr_ == ScrChat) {
@@ -1175,7 +1316,8 @@ void AppUi::draw(bool force) {
   else if (upd_notice_) updNoticeView(pview_);
   else if (panelOn()) panel_->view(pview_, kPanelRows);  // also a panel over the map
   else if (scr_ == ScrStatus) status_panel_.view(pview_, kPanelRows);
-  lvDrawChat(force);
+  if (scr_ == ScrHome && !lv_panel_) lvDrawHome();  // Home has its own LVGL screen
+  else lvDrawChat(force);
   lvport::handle();
   const uint32_t us = micros() - t_draw;
   if (us > max_draw_us_) max_draw_us_ = us;
@@ -1185,7 +1327,7 @@ void AppUi::takeUiStats(uint32_t& draw_us, uint32_t& lv_us, const char*& screen)
   draw_us = max_draw_us_;
   lv_us = max_lv_us_;
   max_draw_us_ = max_lv_us_ = 0;
-  static const char* names[ScrCount] = {"Status", "Chat", "Channel", "Contact", "Map", "Settings"};  // as Screen
+  static const char* names[ScrCount] = {"Status", "Chat", "Channel", "Contact", "Map", "Settings", "Home"};  // as Screen
   screen = sos_confirm_ ? "SOS confirmation" : (panel_ ? panel_->title() : names[scr_]);
 }
 
@@ -1310,7 +1452,8 @@ void chatDayText(uint32_t ts, uint32_t now_ts, char* out, size_t n) {
 // ---- Tandhjulsmenuer ------------------------------------------------------------------
 
 bool AppUi::gearAllowed() const {
-  return scr_ == ScrChat && !note_[0] && tgt_ != TgtNone && store_ && store_->openId()[0];
+  // A short message no longer hides the gear: it has its own line below the header (11 Dec 2026).
+  return scr_ == ScrChat && tgt_ != TgtNone && store_ && store_->openId()[0];
 }
 
 void AppUi::menuAdd(const char* label, MenuAct a) {

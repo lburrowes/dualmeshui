@@ -41,6 +41,7 @@ class ChannelsUi {
     mt_on_ = mt;
   }
   bool bothNets() const { return mc_on_ && mt_on_; }
+  bool mcOn() const { return mc_on_; }
   bool mtOn() const { return mt_on_; }  // the tab is selected: the cursor on the first channel, no filter running
 
   // What to show (shared by the text display and LVGL): filter, the visible
@@ -69,6 +70,8 @@ class ChannelsUi {
   // Tap from LVGL: the filter or row no. r of the visible ones.
   void tapFilter();
   void tapRow(int r);
+  // Touch-first list (wish 11 Dec 2026): one tap opens the channel (or starts "+ Add") at once.
+  void tapOpen(int r);
   void key(char c);
   // The name field under "+ Add" (special characters allowed); the key is base64 and has none.
   bool textField(char*& buf, size_t& cap) {
