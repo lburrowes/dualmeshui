@@ -51,6 +51,10 @@ Could not delete %.20s	Kunne ikke slette %.20s
 %s (MC)	
 %s (MT)	
 DM %s (MT)	
+SOS is not available	SOS er ikke tilgængelig
+OK	
+On my way	På vej
+Where?	Hvor?
 Sent to %.30s	Sendt til %.30s
 Not sent (Allow send is off?)	Ikke sendt (Må sende er fra?)
 Traceroute sent, waiting for reply	Traceroute sendt, venter på svar
@@ -66,6 +70,7 @@ Channel	Kanal
 Contact	Kontakt
 Map	Kort
 Settings	Indst.
+Home	Hjem
 SOS confirmation	SOS-bekræftelse
 SOS	
 New firmware	Ny firmware
@@ -145,11 +150,14 @@ Waypoint sent: %.30s	Waypoint sendt: %.30s
 Waypoint not sent	Waypoint ikke sendt
 Saved on map (%.24s)	Gemt på kortet (%.24s)
 # --- src/ui/app_ui_lv.cpp
+MC	
+MT	
 No contacts yet.\nWaiting for adverts from other nodes.	Ingen kontakter endnu.\nVenter på adverts fra andre noder.
 Save	Gem
 Cancel	Annuller
 © OpenStreetMap contributors	© OpenStreetMap-bidragydere
 No maps on the SD card.\n\nPut a .pmtiles file in /dualmesh/maps/ (e.g. with Settings > System > SD as USB drive). Map packs are made with tools/maps/make_map.py.	Ingen kort på SD-kortet.\n\nLæg en .pmtiles-fil i /dualmesh/maps/ (fx med Indst. > System > SD som USB-drev). Kortpakker laves med tools/maps/make_map.py.
+Send	
 @[%s] 	
 No messages in this conversation yet	Ingen beskeder endnu i denne samtale
   delivered	  leveret
@@ -159,13 +167,12 @@ No messages in this conversation yet	Ingen beskeder endnu i denne samtale
 !%s	
 Me	Mig
 %s%.*s	
-Contacts (%d MeshCore, %d Meshtastic)	Kontakter (%d MeshCore, %d Meshtastic)
-Contacts (%d)	Kontakter (%d)
 No conversation selected	Ingen samtale valgt
+Channels	Kanaler
+Contacts	Kontakter
 > %s_	
-MC %s  flood  %s	
-MC %s  %u hop  %s	
-MT %s  %u hop  %s	
+%s  flood  %s	
+%s  %u hop  %s	
 > %s	
 -> %s  %d m %s (%.0f°)	
 -> %s  %.1f km %s (%.0f°)	
@@ -175,6 +182,19 @@ Zoom %d  %.5f, %.5f%s
 DM 	
 Click/Enter on a contact: write DM	Klik/Enter på en kontakt: skriv DM
 Type to send to %s	Skriv for at sende til %s
+Type a message, then tap Send	Skriv en besked, og tryk Send
+Radio	
+DualMesh	
+%lu unread	%lu ulæste
+Up to date	Intet nyt
+%d heard	%d hørt
+GPS fix	GPS-fix
+No GPS fix	Intet GPS-fix
+MC + MT	
+Off	Fra
+ACTIVE	AKTIV
+Asks first	Spørger først
+All options	Alle valg
 # --- src/ui/ble_ui.h
 Bluetooth	
 Meshtastic app connected	Meshtastic-app forbundet
@@ -232,8 +252,6 @@ All	Alle
 Only %s (%s is turned off)	Kun %s (%s er slået fra)
 Show: < %s >	Vis: < %s >
 Show: %s  (Enter for filter)	Vis: %s  (Enter for filter)
-MC	
-MT	
  (primary)	 (primær)
 + Add %s channel	+ Tilføj %s-kanal
 MC channel: #name (hashtag) or name	MC-kanal: #navn (hashtag) eller navn
@@ -302,7 +320,6 @@ Use the SD card in the right T-Deck,	Brug SD-kortet i den rigtige T-Deck,
 or reset DualMesh (R + JA, USB).	eller nulstil DualMesh (R + JA, USB).
 eFuse: key exists (block %d) and can be used	eFuse: nøgle findes (blok %d) og kan bruges
 eFuse: no key, %d free slots	eFuse: ingen nøgle, %d frie pladser
-Off	Fra
 Chip ID	Chip-ID
 Password	Kode
 eFuse	
@@ -428,7 +445,6 @@ Sent to broker	Sendt til broker
 Topics (<net> = meshcore/meshtastic)	Emner (<net> = meshcore/meshtastic)
 Received	Modtaget
 <rod>/rx/<net>/chan|dm/..	
-Send	
 <rod>/tx/<net>/chan|dm/..	
 Reply	Svar
 <rod>/result	
@@ -984,7 +1000,6 @@ not responding	svarer ikke
 starting ...	starter ...
 Radio %s   sync %s   switch %lu us   %d dBm	Radio %s   sync %s   skift %lu us   %d dBm
 ERROR	FEJL
-OK	
 SOS: waiting for GPS fix, then sending	SOS: venter på GPS-fix, sender derefter
 SOS ACTIVE: hold trackball 5 s to stop	SOS AKTIV: hold trackball 5 s for stop
 running	kører
@@ -993,7 +1008,6 @@ not connected	ikke forbundet
 %u satellites	%u satellitter
 searching	søger
 %s: turned off (Settings)	%s: slået fra (Indst.)
-Radio	
 %.3f MHz, BW %.1f, SF%u, CR4/%u	
 Activity	Aktivitet
 CAD %lu, packets %lu, noise %.1f%%	CAD %lu, pakker %lu, støj %.1f%%
@@ -1071,7 +1085,6 @@ DualMesh test-wp
 test from the monitor	test fra monitoren
 %skeyboards/index.txt	
 wrong-password	forkert-kode
-DualMesh	
 # --- src/net/wifi_mgr.cpp
 Wrong password (authentication failed)	Forkert kode (godkendelse fejlede)
 The network was not found	Netværket blev ikke fundet

@@ -325,4 +325,17 @@ void ChannelsUi::tapRow(int r) {
   activate(items[k]);
 }
 
+void ChannelsUi::tapOpen(int r) {
+  dirty_ = true;
+  if (input_step_ || r < 0 || r >= view_rows_) return;
+  static Item items[kMaxItems];
+  const int n = collect(items, kMaxItems);
+  const int k = top_ + r;
+  if (k >= n) return;
+  filter_edit_ = false;
+  sel_ = k;
+  confirm_ = -1;
+  activate(items[k]);
+}
+
 }  // namespace dm
