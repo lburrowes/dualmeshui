@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+# Build the firmware on any branch push (or by hand) and keep the binaries as a downloadable artifact.
+name: Build firmware
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build the firmware
+        run: pio run -e tdeck_plus
+      - name: Package
+        run: python tools/release.py package dist && ls -l dist
+      - name: Keep the binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: dualmesh-${{ github.ref_name }}-${{ github.sha }}
+          path: dist/*.bin
+          retention-days: 30
