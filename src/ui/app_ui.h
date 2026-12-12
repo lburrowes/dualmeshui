@@ -258,11 +258,12 @@ class AppUi {
   void lvDrawContacts();
   void lvDrawBottom();
   void lvDrawChannels(const ChannelsUi::View& v);
-  void lvDrawSettings();
+  void lvDrawSettings(const SettingsUi::TView& v);
   bool lvTap(int x, int y);
   // Home (the start screen) and the header's back button.
   int home_sel_ = 0;                    // the trackball's tile on Home
   bool tb_nav_ = false;                 // the trackball was used last (lists show the selection bar)
+  int set_scroll_ = 0;                  // Settings: the page's scroll position in px (touch drag)
   bool panel_from_home_ = false;        // the open subscreen was opened from Home (back = Home)
   int (*battery_fn_)() = nullptr;
   void goHome();

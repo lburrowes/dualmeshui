@@ -557,9 +557,308 @@ bool SettingsUi::textField(char*& buf, size_t& cap) {
   return true;
 }
 
+// ---------------------------------------------------------------- touch-first pages (11 Dec 2026)
+namespace {
+// The category home's order: the two networks as cards first, then the other groups.
+const uint8_t kTileOrder[] = {7 /*MeshCore*/, 8 /*Meshtastic*/, 0 /*Status*/, 5 /*Profile*/, 6 /*Messages*/,
+                              10 /*Screen*/,  1 /*WiFi*/,       3 /*GPS*/,    2 /*Bluetooth*/, 4 /*Map*/,
+                              9 /*MQTT*/,     11 /*Keyboard*/,  12 /*System*/};
+}  // namespace
+
+int SettingsUi::tileGroup(int t) const {
+  static_assert(sizeof(kTileOrder) == GCount, "every group needs a tile");
+  return t >= 0 && t < int(GCount) ? kTileOrder[t] : -1;
+}
+
+void SettingsUi::showHome() {
+  page_ = pick_ = -1;
+  editing_ = false;
+  armed_ = -1;
+}
+
+// The value as the list shows it (on/off, the text for 0, placeholders, stars for secrets).
+void SettingsUi::valueText(int i, char* out, size_t n) const {
+  const Def& df = kDefs[i];
+  const char* val = val_[i];
+  if (df.type == Type::Action) val = (armed_ == i && millis() - armed_ms_ < 4000) ? "tap again = run" : df.zero;
+  else if (df.type == Type::Bool) val = std::atoi(val) ? "on" : "off";
+  else if (df.type == Type::Int && df.zero && std::atoi(val) == 0) val = df.zero;
+  else if (df.type == Type::Text && !*val && !(editing_ && i == sel_)) val = df.zero ? df.zero : "";
+  else if (df.type == Type::Enum && !*val) val = "(default)";
+  if (isSecretKey(df.key) && *val && val != df.zero) {
+    size_t k = 0;
+    for (const char* q = val; *q && k + 1 < n; ++q)
+      if ((uint8_t(*q) & 0xC0) != 0x80) out[k++] = '*';
+    out[k] = 0;
+    return;
+  }
+  snprintf(out, n, "%s", val ? val : "");
+}
+
+// One line of status per group (two for the networks), from the edited values.
+void SettingsUi::groupSummary(int g, char* sub, size_t n, char* sub2, size_t n2, int8_t& on) const {
+  auto v = [&](const char* k) { return edited(k); };
+  auto onv = [&](const char* k) { const char* x = v(k); return !*x || std::atoi(x) != 0; };  // empty = default on
+  sub[0] = sub2[0] = 0;
+  on = -1;
+  switch (g) {
+    case GMeshCore:
+      on = onv("meshcore_enabled") ? 1 : 0;
+      snprintf(sub, n, "%s · %s", *v("meshcore_custom") ? "own radio" : (*v("meshcore_preset") ? v("meshcore_preset") : "(default)"),
+               onv("meshcore_tx") ? "send on" : "listen only");
+      snprintf(sub2, n2, "%s dBm · position %s", *v("meshcore_tx_power") ? v("meshcore_tx_power") : "22",
+               *v("meshcore_share_position") ? v("meshcore_share_position") : "off");
+      break;
+    case GMeshtastic:
+      on = onv("meshtastic_enabled") ? 1 : 0;
+      snprintf(sub, n, "%s · %s", *v("meshtastic_region") ? v("meshtastic_region") : "EU_868",
+               *v("meshtastic_preset") ? v("meshtastic_preset") : "LONG_FAST");
+      snprintf(sub2, n2, "%s dBm · %s", *v("meshtastic_tx_power") ? v("meshtastic_tx_power") : "22",
+               onv("meshtastic_tx") ? "send on" : "listen only");
+      break;
+    case GStatus: snprintf(sub, n, "Radio, nets, power"); break;
+    case GProfile: snprintf(sub, n, "%s", *v("meshcore_name") ? v("meshcore_name") : "DualMesh-XXXX"); break;
+    case GWifi: snprintf(sub, n, "%s", std::atoi(v("wifi_enabled")) ? "On" : "Off"); break;
+    case GGps: snprintf(sub, n, "%s", onv("gps_enabled") ? "On" : "Off"); break;
+    case GBluetooth:
+      snprintf(sub, n, "%s", std::atoi(v("ble_enabled")) ? (*v("ble_app") ? v("ble_app") : "MeshCore") : "Off");
+      break;
+    case GMqtt: snprintf(sub, n, "%s", std::atoi(v("mqtt_enabled")) ? "On" : "Off"); break;
+    case GScreen: snprintf(sub, n, "Brightness %s", *v("screen_brightness") ? v("screen_brightness") : "16"); break;
+    default: {
+      int k = 0;
+      for (int i = 0; i < kCount; ++i) k += kDefs[i].group == g;
+      snprintf(sub, n, "%d settings", k);
+    }
+  }
+}
+
+bool SettingsUi::pickMatch(const char* o) const {
+  if (!filter_[0]) return true;
+  const size_t fl = std::strlen(filter_);
+  for (const char* p = o; *p; ++p)
+    if (strncasecmp(p, filter_, fl) == 0) return true;
+  return false;
+}
+
+int SettingsUi::pickCount() const {
+  if (pick_ < 0) return 0;
+  const uint8_t l = kDefs[pick_].opts;
+  int n = 0;
+  for (int k = 0; k < optCount(l); ++k) n += pickMatch(opt(l, k));
+  return n;
+}
+
+const char* SettingsUi::pickOpt(int k) const {
+  if (pick_ < 0) return "";
+  const uint8_t l = kDefs[pick_].opts;
+  for (int j = 0; j < optCount(l); ++j)
+    if (pickMatch(opt(l, j)) && k-- == 0) return opt(l, j);
+  return "";
+}
+
+void SettingsUi::tview(TView& v) {
+  v.ntiles = v.nitems = v.npick = 0;
+  v.pick_cur = v.pick_sel = -1;
+  v.filter[0] = 0;
+  v.changed = changed();
+  v.save_sel = sel_ == kCount && page_ >= 0;
+  v.cancel_sel = sel_ == kCount + 1 && page_ >= 0;
+  v.color = color::White;
+  if (note_[0] && millis() - note_ms_ < 5000) {
+    snprintf(v.note, sizeof(v.note), "%s", note_);
+    v.note_fg = color::Green;
+  } else {
+    v.note[0] = 0;
+    v.note_fg = color::Gray;
+  }
+  if (pick_ >= 0) {  // the picker
+    v.mode = TMode::Picker;
+    snprintf(v.title, sizeof(v.title), "%s", kDefs[pick_].label);
+    v.color = kGroups[kDefs[pick_].group].color;
+    v.npick = pickCount();
+    for (int k = 0; k < v.npick; ++k)
+      if (strcasecmp(pickOpt(k), val_[pick_]) == 0) v.pick_cur = k;
+    if (pick_sel_ >= v.npick) pick_sel_ = v.npick ? v.npick - 1 : 0;
+    v.pick_sel = pick_sel_;
+    snprintf(v.filter, sizeof(v.filter), "%s", filter_);
+    return;
+  }
+  if (page_ < 0) {  // the category home
+    v.mode = TMode::Home;
+    snprintf(v.title, sizeof(v.title), "Settings");
+    for (int t = 0; t < int(GCount) && v.ntiles < kTMaxTiles; ++t) {
+      const int g = tileGroup(t);
+      TTile& w = v.tiles[v.ntiles++];
+      w.group = uint8_t(g);
+      w.name = kGroups[g].name;
+      w.color = kGroups[g].color;
+      groupSummary(g, w.sub, sizeof(w.sub), w.sub2, sizeof(w.sub2), w.on);
+      w.card = g == GMeshCore || g == GMeshtastic;
+      w.changed = false;
+      for (int i = 0; i < kCount && !w.changed; ++i) w.changed = kDefs[i].group == g && isChanged(i);
+      w.sel = t == home_sel_;
+    }
+    return;
+  }
+  v.mode = TMode::Group;  // a group's page
+  snprintf(v.title, sizeof(v.title), "%s", kGroups[page_].name);
+  v.color = kGroups[page_].color;
+  for (int i = 0; i < kCount && v.nitems < kTMaxItems; ++i) {
+    const Def& d = kDefs[i];
+    if (d.group != page_) continue;
+    TItem& w = v.items[v.nitems++];
+    w.def = int16_t(i);
+    snprintf(w.label, sizeof(w.label), "%s", d.label);
+    valueText(i, w.value, sizeof(w.value));
+    w.on = d.type == Type::Bool && std::atoi(val_[i]) != 0;
+    w.locked = lockedBy(i) != nullptr;
+    w.restart = d.restart;
+    w.changed = isChanged(i);
+    w.sel = sel_ == i;
+    w.editing = editing_ && sel_ == i;
+    w.armed = armed_ == i && millis() - armed_ms_ < 4000;
+    w.raw = d.type == Type::Text && *val_[i];
+    w.nseg = 0;
+    w.cur = -1;
+    switch (d.type) {
+      case Type::Bool: w.kind = TKind::Bool; break;
+      case Type::Int: w.kind = TKind::Int; break;
+      case Type::Text: w.kind = TKind::Text; break;
+      case Type::Action: w.kind = TKind::Action; break;
+      case Type::Enum: {
+        const int n = optCount(d.opts);
+        if (n <= kTMaxSegs) {
+          w.kind = TKind::Seg;
+          w.nseg = uint8_t(n);
+          for (int k = 0; k < n; ++k) {
+            w.seg[k] = opt(d.opts, k);
+            if (strcasecmp(w.seg[k], val_[i]) == 0) w.cur = int8_t(k);
+          }
+          if (w.cur < 0 && !*val_[i]) w.cur = 0;  // empty = the first (the default)
+        } else {
+          w.kind = TKind::Pick;
+        }
+        break;
+      }
+    }
+  }
+}
+
+bool SettingsUi::touchBack() {
+  if (editing_) {
+    editing_ = false;
+    return true;
+  }
+  if (pick_ >= 0) {
+    sel_ = pick_;
+    pick_ = -1;
+    return true;
+  }
+  if (page_ >= 0) {
+    for (int t = 0; t < int(GCount); ++t)
+      if (tileGroup(t) == page_) home_sel_ = t;
+    page_ = -1;
+    armed_ = -1;
+    return true;
+  }
+  return false;
+}
+
+void SettingsUi::touchTile(int t) {
+  const int g = tileGroup(t);
+  if (g < 0) return;
+  home_sel_ = t;
+  editing_ = false;
+  armed_ = -1;
+  if (g == GStatus) {  // one item: open the status screen at once
+    const char* r = on_action_ ? on_action_(">status") : "Not possible";
+    if (r && *r) note(r);
+    return;
+  }
+  page_ = g;
+  sel_ = -1;
+  for (int i = 0; i < kCount; ++i)
+    if (kDefs[i].group == g) {
+      sel_ = i;
+      break;
+    }
+}
+
+void SettingsUi::touchItem(int def) {
+  if (def < 0 || def >= kCount) return;
+  if (const char* why = lockedBy(def)) {
+    note(why);
+    return;
+  }
+  const Def& d = kDefs[def];
+  if (sel_ != def) editing_ = false;
+  sel_ = def;
+  switch (d.type) {
+    case Type::Bool: change(def, 1); break;
+    case Type::Int: break;  // the stepper's buttons change it
+    case Type::Text: editing_ = !editing_; break;
+    case Type::Enum:
+      if (optCount(d.opts) > kTMaxSegs) {  // a long list: the picker
+        pick_ = def;
+        filter_[0] = 0;
+        pick_sel_ = 0;
+        for (int k = 0; k < pickCount(); ++k)
+          if (strcasecmp(pickOpt(k), val_[def]) == 0) pick_sel_ = k;
+      } else {
+        change(def, 1);
+      }
+      break;
+    case Type::Action: click(); break;
+  }
+}
+
+void SettingsUi::touchStep(int def, int dir) {
+  if (def < 0 || def >= kCount || kDefs[def].type != Type::Int) return;
+  if (const char* why = lockedBy(def)) {
+    note(why);
+    return;
+  }
+  editing_ = false;
+  sel_ = def;
+  change(def, dir);
+}
+
+void SettingsUi::touchSeg(int def, int k) {
+  if (def < 0 || def >= kCount || kDefs[def].type != Type::Enum) return;
+  if (const char* why = lockedBy(def)) {
+    note(why);
+    return;
+  }
+  editing_ = false;
+  sel_ = def;
+  if (k >= 0 && k < optCount(kDefs[def].opts)) snprintf(val_[def], kVal, "%s", opt(kDefs[def].opts, k));
+}
+
+void SettingsUi::touchPick(int k) {
+  if (pick_ < 0 || k < 0 || k >= pickCount()) return;
+  snprintf(val_[pick_], kVal, "%s", pickOpt(k));
+  sel_ = pick_;
+  pick_ = -1;
+}
+
 void SettingsUi::key(char c) {
-  if (!onItem()) {  // the buttons or a group header
+  const bool back = c == 0x08 || c == 0x7F || c == 0x1B;
+  if (pick_ >= 0) {  // the picker: type to filter, Enter = choose, Backspace = delete / back
+    const size_t n = std::strlen(filter_);
     if (c == '\r' || c == '\n') click();
+    else if (back && n) filter_[n - 1] = 0, pick_sel_ = 0;
+    else if (back) touchBack();
+    else if (c >= 0x20 && c < 0x7F && n + 1 < sizeof(filter_)) filter_[n] = c, filter_[n + 1] = 0, pick_sel_ = 0;
+    return;
+  }
+  if (page_ < 0) {  // the category home: Enter opens the tile (Backspace is handled by AppUi: Home)
+    if (c == '\r' || c == '\n') click();
+    return;
+  }
+  if (!onItem()) {  // the buttons
+    if (c == '\r' || c == '\n') click();
+    else if (back) touchBack();
     return;
   }
   const Def& d = kDefs[sel_];
@@ -578,6 +877,8 @@ void SettingsUi::key(char c) {
   }
   if (c == '\r' || c == '\n') {
     click();
+  } else if (back) {
+    touchBack();
   } else if (d.type == Type::Text && c >= 0x20 && c < 0x7F && !lockedBy(sel_)) {
     editing_ = true;  // start typing directly (replaces the value)
     val_[sel_][0] = c;
@@ -586,49 +887,50 @@ void SettingsUi::key(char c) {
 }
 
 void SettingsUi::stepY(int dir) {
+  if (pick_ >= 0) {
+    pick_sel_ += dir;
+    const int n = pickCount();
+    if (pick_sel_ >= n) pick_sel_ = n - 1;
+    if (pick_sel_ < 0) pick_sel_ = 0;
+    return;
+  }
+  if (page_ < 0) {  // home: the cards are one row, then rows of 3 tiles
+    const int row_of = home_sel_ < 2 ? 0 : 1 + (home_sel_ - 2) / 3;
+    if (dir < 0 && row_of == 0) return;
+    if (dir < 0) home_sel_ = row_of == 1 ? (home_sel_ - 2 < 2 ? home_sel_ - 2 : 1) : home_sel_ - 3;
+    else home_sel_ = row_of == 0 ? 2 + home_sel_ : home_sel_ + 3;
+    if (home_sel_ >= int(GCount)) home_sel_ = int(GCount) - 1;
+    if (home_sel_ < 0) home_sel_ = 0;
+    return;
+  }
   if (editing_ && onItem() && kDefs[sel_].type != Type::Text) {
     change(sel_, -dir);  // up = larger
     return;
   }
   if (editing_) return;
-  // Up/down follows the shown rows: group headers and (in open groups) settings.
-  // After the last row come Save and then Cancel.
-  auto selectable = [&](int r) { return rows_[r].kind == Row::Item || rows_[r].kind == Row::Header; };
-  auto selOf = [&](int r) { return rows_[r].kind == Row::Header ? -1 - int(rows_[r].group) : int(rows_[r].def); };
-  int last = -1;
-  for (int r = 0; r < n_rows_; ++r)
-    if (selectable(r)) last = r;
-  if (last < 0) return;
-  if (sel_ >= kCount) {  // on the buttons
-    if (dir > 0) sel_ = kCount + 1;
-    else if (sel_ == kCount + 1) sel_ = kCount;
-    else sel_ = selOf(last);
-  } else {
-    int r = selRow();
-    do {
-      r += dir;
-    } while (r >= 0 && r < n_rows_ && !selectable(r));
-    if (r < 0) sel_ = -1;  // top header
-    else if (r >= n_rows_) sel_ = kCount;
-    else sel_ = selOf(r);
+  // The page's settings in order, then Save and Cancel (only when something has changed).
+  int idx[kTMaxItems + 2], n = 0;
+  for (int i = 0; i < kCount && n < kTMaxItems; ++i)
+    if (kDefs[i].group == page_) idx[n++] = i;
+  if (changed()) {
+    idx[n++] = kCount;
+    idx[n++] = kCount + 1;
   }
-  scrollTo(sel_);
+  int at = 0;
+  for (int k = 0; k < n; ++k)
+    if (idx[k] == sel_) at = k;
+  at += dir;
+  if (at < 0) at = 0;
+  if (at >= n) at = n - 1;
+  sel_ = idx[at];
 }
 
-bool SettingsUi::wantsX() const { return editing_ || sel_ >= kCount; }
+bool SettingsUi::wantsX() const { return editing_ || (sel_ >= kCount && page_ >= 0) || (atHome()); }
 
-bool SettingsUi::atTop() const { return !editing_ && sel_ == -1; }
+bool SettingsUi::atTop() const { return !editing_ && atHome() && home_sel_ < 2; }
 
-void SettingsUi::collapse() {
-  if (editing_) return;
-  int g = -1;
-  if (onHeader()) g = headerGroup();
-  else if (onItem()) g = int(kDefs[sel_].group);
-  if (g < 0 || g >= int(GCount) || !open_[g]) return;
-  open_[g] = false;
-  sel_ = -1 - g;  // the cursor on the group's header
-  buildRows();
-  scrollTo(sel_);
+void SettingsUi::collapse() {  // trackball left: one level back
+  if (!editing_) touchBack();
 }
 
 size_t SettingsUi::textLen() const {
@@ -637,54 +939,53 @@ size_t SettingsUi::textLen() const {
 }
 
 void SettingsUi::stepX(int dir) {
-  if (sel_ >= kCount) {
-    sel_ = dir > 0 ? kCount + 1 : kCount;  // Gem <-> Annuller
-  } else if (editing_ && kDefs[sel_].type != Type::Text) {
+  if (atHome()) {
+    home_sel_ += dir;
+    if (home_sel_ < 0) home_sel_ = 0;
+    if (home_sel_ >= int(GCount)) home_sel_ = int(GCount) - 1;
+  } else if (sel_ >= kCount) {
+    sel_ = dir > 0 ? kCount + 1 : kCount;  // Save <-> Cancel
+  } else if (editing_ && onItem() && kDefs[sel_].type != Type::Text) {
     change(sel_, dir);
   }
 }
 
 void SettingsUi::click() {
+  if (pick_ >= 0) return touchPick(pick_sel_);
+  if (page_ < 0) return touchTile(home_sel_);
   if (sel_ == kCount) return save();
   if (sel_ == kCount + 1) return cancel();
-  if (onHeader()) {  // open/close the group; the cursor stays on the header
-    open_[headerGroup()] = !open_[headerGroup()];
-    editing_ = false;
-    buildRows();
-    // Opened: show as much of the group as possible below the header.
-    const int r = selRow();
-    if (open_[headerGroup()]) {
-      top_ = r > 0 && rows_[r - 1].kind == Row::Blank ? r - 1 : r;
-      if (top_ > n_rows_ - view_rows_) top_ = n_rows_ > view_rows_ ? n_rows_ - view_rows_ : 0;
-    }
-    scrollTo(sel_);
-    return;
-  }
+  if (!onItem()) return;
   if (const char* why = lockedBy(sel_)) {
     note(why);
     return;
   }
-  if (kDefs[sel_].type == Type::Action && kDefs[sel_].key[0] == '>') {  // open a subscreen
-    const char* r = on_action_ ? on_action_(kDefs[sel_].key) : "Not possible";
+  const Def& d = kDefs[sel_];
+  if (d.type == Type::Action && d.key[0] == '>') {  // open a subscreen
+    const char* r = on_action_ ? on_action_(d.key) : "Not possible";
     if (r && *r) note(r);
     return;
   }
-  if (kDefs[sel_].type == Type::Action) {
+  if (d.type == Type::Action) {
     if (armed_ == sel_ && millis() - armed_ms_ < 4000) {
       armed_ = -1;
-      note(on_action_ ? on_action_(kDefs[sel_].key) : "Not possible");
+      note(on_action_ ? on_action_(d.key) : "Not possible");
     } else {
       armed_ = sel_;
       armed_ms_ = millis();
-      note("Click again within 4 s to run");
+      note("Tap again within 4 s to run");
     }
     return;
   }
-  if (kDefs[sel_].type == Type::Bool) {
+  if (d.type == Type::Bool) {
     change(sel_, 1);
     return;
   }
-  editing_ = !editing_;
+  if (d.type == Type::Enum && optCount(d.opts) > kTMaxSegs) {  // the picker
+    touchItem(sel_);
+    return;
+  }
+  editing_ = !editing_;  // Int / short Enum: the trackball changes it; Text: type
 }
 
 void SettingsUi::tapRow(int r) {
@@ -705,9 +1006,10 @@ void SettingsUi::tapRow(int r) {
   click();
 }
 
-void SettingsUi::tapButton(int b) {
-  sel_ = b == 0 ? kCount : kCount + 1;
-  click();
+void SettingsUi::tapButton(int b) {  // the Save bar (shown on every page, also the home)
+  editing_ = false;
+  if (b == 0) save();
+  else cancel();
 }
 
 // The data model: the visible rows, the explanation and the help line.

@@ -156,6 +156,12 @@ Contacts	Kontakter
 > %s_	> %s_
 %s  flood  %s	%s  flood  %s
 %s  %u hop  %s	%s  %u hop  %s
+ON	TIL
+OFF	FRA
+ %s_	 %s_
+Type to filter, tap to choose	Skriv for at filtrere, tryk for at vælge
+No match	Intet match
+Unsaved changes	Ændringer ikke gemt
 > %s	> %s
 -> %s  %d m %s (%.0f°)	-> %s  %d m %s (%.0f°)
 -> %s  %.1f km %s (%.0f°)	-> %s  %.1f km %s (%.0f°)
@@ -350,8 +356,6 @@ GPS: %s	GPS: %s
 Module: %lu baud, %lu sentences	Modul: %lu baud, %lu sætninger
 Module: searching for baud and pins ...	Modul: leder efter baud og pinde ...
 %s from %s	%s fra %s
-ON	TIL
-OFF	FRA
 Satellites	Satellitter
 %u used, %u seen, HDOP %u.%u	%u brugt, %u set, HDOP %u.%u
 Latitude	Bredde
@@ -747,8 +751,19 @@ Applies until restart (no SD)	Gælder til genstart (intet SD)
 Saved - restarting the radio...	Gemt - genstarter radioen...
 Changes cancelled	Ændringer annulleret
 No changes	Ingen ændringer
+tap again = run	tryk igen = udfør
+%s · %s	%s · %s
+own radio	egen radio
+send on	sender
+listen only	lytter kun
+%s dBm · position %s	%s dBm · position %s
+%s dBm · %s	%s dBm · %s
+Radio, nets, power	Radio, net, strøm
+On	Til
+Brightness %s	Lysstyrke %s
+%d settings	%d indstillinger
 Not possible	Ikke muligt
-Click again within 4 s to run	Klik igen inden 4 s for at udføre
+Tap again within 4 s to run	Tryk igen inden 4 s for at udføre
 (no settings yet)	(ingen indstillinger endnu)
 click again = run	klik igen = udfør
 Click: close the group	Klik: luk gruppen

@@ -16,6 +16,12 @@
 //   Save writes the changed values to SD and applies them (radio settings
 //   require a restart, which main.cpp then does). Cancel undoes all changes.
 // Changes apply only after Save.
+//
+// Touch-first pages (11 Dec 2026): Settings opens on a category home (MeshCore and Meshtastic as two
+// cards, the other groups as tiles); a tile opens the group's page, where each setting has a real
+// control: switch (on/off), - / + stepper (numbers), segmented buttons (2-3 choices), a picker page
+// (long lists: presets, regions, languages), a text field or an action. tview() describes it;
+// AppUi draws it. The trackball and keyboard move through the same pages (left/Backspace = back).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +87,54 @@ class SettingsUi {
   void click();
   bool changed() const;   // changes that are not saved
 
+  // ---- touch-first pages
+  enum class TMode : uint8_t { Home, Group, Picker };
+  enum class TKind : uint8_t { Bool, Int, Seg, Pick, Text, Action };
+  static constexpr int kTMaxItems = 20, kTMaxTiles = 13, kTMaxSegs = 3;
+  struct TItem {
+    int16_t def;
+    TKind kind;
+    char label[40];
+    char value[64];       // shown value (Int/Pick/Text/Action hint); raw = the user's own text
+    bool on, locked, restart, changed, sel, editing, armed, raw;
+    uint8_t nseg;         // Seg: the choices
+    const char* seg[kTMaxSegs];
+    int8_t cur;           // Seg: the chosen one (-1 = none)
+  };
+  struct TTile {
+    uint8_t group;
+    const char* name;     // English (the drawing translates)
+    char sub[48];         // one-line summary
+    char sub2[48];        // network cards: a second line
+    uint16_t color;
+    int8_t on;            // network cards: 1 on, 0 off; -1 = no pill
+    bool changed, sel, card;
+  };
+  struct TView {
+    TMode mode;
+    char title[48];       // translated by the drawing
+    uint16_t color;
+    int ntiles;
+    TTile tiles[kTMaxTiles];
+    int nitems;
+    TItem items[kTMaxItems];
+    int npick, pick_cur, pick_sel;  // Picker: filtered count, the current value, the cursor
+    char filter[24];
+    bool changed, save_sel, cancel_sel;
+    char note[48];
+    uint16_t note_fg;
+  };
+  void tview(TView& v);
+  const char* pickOpt(int k) const;  // Picker: option no. k of the filtered list
+  bool atHome() const { return page_ < 0 && pick_ < 0; }
+  void showHome();             // the category home (when Settings is opened from Home)
+  bool touchBack();            // one level back (text edit, picker, page); false = already home
+  void touchTile(int t);       // tap on tile no. t (view order)
+  void touchItem(int def);     // tap on a setting's row
+  void touchStep(int def, int dir);
+  void touchSeg(int def, int k);
+  void touchPick(int k);
+
  private:
   enum class Type : uint8_t { Bool, Int, Enum, Text, Action };
   enum Group : uint8_t {
@@ -136,6 +190,14 @@ class SettingsUi {
   // sel_: setting no.; kCount = Save, kCount + 1 = Cancel; negative = group header
   // (-1 - group). top_ = top shown row.
   int sel_ = -1, top_ = 0;
+  // Touch pages: page_ = the open group (-1 = home), pick_ = the setting whose picker is open (-1 = none).
+  int page_ = -1, pick_ = -1, pick_sel_ = 0, home_sel_ = 0;
+  char filter_[24] = "";
+  int tileGroup(int t) const;          // view order -> group
+  bool pickMatch(const char* o) const;
+  int pickCount() const;
+  void valueText(int i, char* out, size_t n) const;
+  void groupSummary(int g, char* sub, size_t n, char* sub2, size_t n2, int8_t& on) const;
   // The groups are folded from boot (the user's wish 17 Nov 2026); a click opens/closes.
   bool open_[GCount] = {};
   bool onHeader() const { return sel_ < 0; }

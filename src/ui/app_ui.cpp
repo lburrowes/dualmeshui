@@ -170,6 +170,10 @@ void AppUi::tick() {
           dirty_ = true;
         }
       }
+      if (td_drag_ && scr_ == ScrSettings && !panelOn() && !lv_panel_) {  // the settings page follows the finger
+        set_scroll_ -= y - td_last_y_;
+        dirty_ = true;
+      }
       if (td_drag_ && scr_ == ScrMap && map_ && !menu_open_ && td_y_ >= kHeaderH) {  // not from the header
         // The map follows the finger (as on a phone).
         const int mx = td_last_x_ - x, my = td_last_y_ - y;
@@ -372,6 +376,11 @@ void AppUi::handleKey(char c) {
   }
   if (c == kKeyEmoji) {  // Mic: the emoji picker (only in Chat/Contact)
     if (!panel_ && scr_ != ScrSettings && scr_ != ScrChannels) emojiToggle();
+    return;
+  }
+  if (scr_ == ScrSettings && menu_ && (c == 0x08 || c == 0x7F || c == 0x1B) && menu_->atHome() &&
+      !menu_->textLen()) {
+    goHome();  // Backspace on the Settings home: back to Home (inside a page it goes back one level)
     return;
   }
   if (scr_ == ScrSettings || scr_ == ScrChannels) {  // the menu/channel tab takes all keys
@@ -874,6 +883,8 @@ void AppUi::headerBack() {
     openPanel(nullptr);
   } else if (scr_ == ScrChat) {
     goBack();
+  } else if (scr_ == ScrSettings && menu_ && menu_->touchBack()) {
+    // one level back inside Settings (text edit -> picker -> page -> the category home)
   } else {
     goHome();
   }
@@ -885,12 +896,12 @@ void AppUi::openHomeTile(int i) {
     case 0: switchTo(ScrChannels); break;
     case 1: switchTo(ScrContacts); break;
     case 2: switchTo(ScrMap); break;
-    case 3:  // Radio: the status screen (both networks, the scheduler, GPS, battery)
-      openStatus();
-      panel_from_home_ = true;
+    case 3:  // Radio and Settings: the category home, MeshCore and Meshtastic on top (Status is a tile)
+    case 5:
+      if (menu_) menu_->showHome();
+      switchTo(ScrSettings);
       break;
     case 4: sosAsk(); break;
-    case 5: switchTo(ScrSettings); break;
     default: break;
   }
 }

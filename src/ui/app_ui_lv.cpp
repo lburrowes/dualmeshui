@@ -8,6 +8,8 @@
 
 #include <lvgl.h>
 
+#include "esp_heap_caps.h"
+
 #include "geo_text.h"
 #include "i18n.h"
 #include "ui/app_ui.h"
@@ -191,6 +193,27 @@ struct AppUi::LvChat {
   lv_obj_t* shelp = nullptr;
   lv_obj_t* shint = nullptr;
   lv_obj_t* sbtn[2] = {};
+  // Settings, touch first (11 Dec 2026): a scrollable page that is rebuilt when its content changes,
+  // tap targets recorded while building, and the Save bar at the bottom.
+  lv_obj_t* sx = nullptr;
+  lv_obj_t* sbar = nullptr;
+  lv_obj_t* sbar_lab = nullptr;
+  lv_obj_t* sbar_btn[2] = {};  // Cancel, Save
+  struct Hit {
+    lv_obj_t* o;
+    uint8_t act;
+    int16_t def;
+    int8_t arg;
+  };
+  static constexpr int kHits = 120;
+  Hit hit[kHits] = {};
+  int nhit = 0;
+  uint32_t ssig = 0;
+  uint32_t spage = 0;            // the page the scroll position belongs to
+  lv_obj_t* ssel_obj = nullptr;  // the trackball's row (scrolled into view)
+  lv_obj_t* scur_obj = nullptr;  // the picker's current choice (shown when the picker opens)
+  bool sfresh = false;           // a new page: scroll to the current choice
+  int ssel_seen = -99;
   // Subscreen with a data model (PanelView): title bar, status, list, note and help/input.
   lv_obj_t* pp = nullptr;
   lv_obj_t* ptb = nullptr;      // the title bar
@@ -484,6 +507,56 @@ void AppUi::lvBuildChat() {
     c->sbtn[b] = l;
   }
   lv_obj_add_flag(c->sp, LV_OBJ_FLAG_HIDDEN);
+
+  // Settings, touch first: the page (filled by lvDrawSettings) and the Save bar floating at the bottom.
+  c->sx = lv_obj_create(c->scr);
+  noStyle(c->sx);
+  lv_obj_add_flag(c->sx, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_width(c->sx, kW);
+  lv_obj_set_flex_grow(c->sx, 1);
+  lv_obj_set_style_bg_color(c->sx, lv_color_black(), 0);
+  lv_obj_set_style_pad_hor(c->sx, 6, 0);
+  lv_obj_set_style_pad_ver(c->sx, 6, 0);
+  lv_obj_set_style_pad_row(c->sx, 6, 0);
+  lv_obj_set_flex_flow(c->sx, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_scroll_dir(c->sx, LV_DIR_VER);
+  lv_obj_set_scrollbar_mode(c->sx, LV_SCROLLBAR_MODE_AUTO);
+  lv_obj_add_flag(c->sx, LV_OBJ_FLAG_HIDDEN);
+  c->sbar = lv_obj_create(c->scr);
+  noStyle(c->sbar);
+  lv_obj_add_flag(c->sbar, LV_OBJ_FLAG_FLOATING);
+  lv_obj_set_size(c->sbar, kW, 42);
+  lv_obj_align(c->sbar, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_set_style_bg_color(c->sbar, lv_color_hex(kColHdr), 0);
+  lv_obj_set_style_bg_opa(c->sbar, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_side(c->sbar, LV_BORDER_SIDE_TOP, 0);
+  lv_obj_set_style_border_color(c->sbar, lv_color_hex(kColMt), 0);
+  lv_obj_set_style_border_width(c->sbar, 2, 0);
+  lv_obj_set_style_pad_hor(c->sbar, 6, 0);
+  lv_obj_set_style_pad_column(c->sbar, 6, 0);
+  lv_obj_set_flex_flow(c->sbar, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(c->sbar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  c->sbar_lab = lv_label_create(c->sbar);
+  lv_obj_set_flex_grow(c->sbar_lab, 1);
+  lv_obj_set_style_text_font(c->sbar_lab, &dm_font_14, 0);
+  lv_label_set_long_mode(c->sbar_lab, LV_LABEL_LONG_DOT);
+  for (int b = 0; b < 2; ++b) {
+    lv_obj_t* l = lv_label_create(c->sbar);
+    lv_obj_set_size(l, 76, 32);
+    lv_obj_set_style_text_font(l, &dm_font_14, 0);
+    lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_top(l, 7, 0);
+    lv_obj_set_style_radius(l, 8, 0);
+    lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(l, lv_color_hex(0x00FFFF), 0);
+    setText(l, b == 0 ? "Cancel" : "Save");
+    c->sbar_btn[b] = l;
+  }
+  lv_obj_set_style_bg_color(c->sbar_btn[0], lv_color_hex(kColTile), 0);
+  lv_obj_set_style_text_color(c->sbar_btn[0], lv_color_white(), 0);
+  lv_obj_set_style_bg_color(c->sbar_btn[1], lv_color_hex(kColMt), 0);
+  lv_obj_set_style_text_color(c->sbar_btn[1], lv_color_black(), 0);
+  lv_obj_add_flag(c->sbar, LV_OBJ_FLAG_HIDDEN);
 
   // Subscreen with a data model, in the same style as Settings.
   c->pp = lv_obj_create(c->scr);
@@ -1236,6 +1309,10 @@ void AppUi::lvDrawChat(bool force) {
   const bool sets = !pnl && scr_ == ScrSettings && menu_;
   const bool mapv = !pnl && scr_ == ScrMap;
   const bool chat = !pnl && !contacts && !chans && !sets && !mapv;
+  // Settings: the page's data model (in PSRAM: it holds every setting of a group).
+  static SettingsUi::TView* tv = nullptr;
+  if (sets && !tv) tv = static_cast<SettingsUi::TView*>(heap_caps_malloc(sizeof(SettingsUi::TView), MALLOC_CAP_SPIRAM));
+  if (sets && tv) menu_->tview(*tv);
 
   // The header. A subscreen with a large QR code (the bug report) needs the whole height: no header.
   const Panel* pp = (sos_confirm_ || upd_notice_) ? nullptr : scr_ == ScrStatus ? &status_panel_ : panel_;
@@ -1254,6 +1331,8 @@ void AppUi::lvDrawChat(bool force) {
       if (!ct) ct = i18n::tr("No conversation selected", tn, sizeof(tn));
       if (std::strncmp(ct, "DM ", 3) == 0) ct += 3;  // DM: only the name of the one you are writing with
       snprintf(t, sizeof(t), "%s%s", gearAllowed() ? LV_SYMBOL_SETTINGS "  " : "", ct);
+    } else if (sets && tv) {  // Settings: the page's title (the group, or the setting in the picker)
+      snprintf(t, sizeof(t), "%s", i18n::tr(tv->title, tn, sizeof(tn)));
     } else {
       static const char* const kNames[kTabs] = {"Channels", "Contacts", "Map", "Settings"};
       const int ti = scr_ >= kFirstTab && scr_ <= ScrSettings ? scr_ - kFirstTab : 0;
@@ -1297,7 +1376,9 @@ void AppUi::lvDrawChat(bool force) {
   show(c->clist, !pnl && contacts);
   show(c->klist, !pnl && chans);
   show(c->kdetail, !pnl && chans);
-  show(c->sp, sets);
+  show(c->sp, false);  // the old list (kept for its trackball code paths; the touch page replaces it)
+  show(c->sx, sets && tv);
+  if (!(sets && tv)) show(c->sbar, false);
   show(c->pp, pnl);
   show(c->mp, mapv);
   show(c->title, !sets && !pnl && !mapv && (chans || note_[0]));
@@ -1324,7 +1405,7 @@ void AppUi::lvDrawChat(bool force) {
   else if (mapv) lvDrawMap();
   else if (contacts) lvDrawContacts();
   else if (chans) lvDrawChannels(kv);
-  else if (sets) lvDrawSettings();
+  else if (sets && tv) lvDrawSettings(*tv);
   else lvDrawMsgs(force);
   lvDrawBottom();
   lvDrawMenu();  // the gear menu floats over the chat (hidden outside Chat)
@@ -1478,71 +1559,372 @@ void AppUi::lvDrawChannels(const ChannelsUi::View& v) {
   lv_obj_set_style_text_color(c->kdetail, c565(v.detail_fg), 0);
 }
 
-// Settings: group headers in the group's color, label on the left and value on the right,
-// selected row = light blue bar (yellow while changing, gray when locked).
-void AppUi::lvDrawSettings() {
+// ------------------------------------------------------------------ Settings, touch first (11 Dec 2026)
+// The page is rebuilt when its content changes (a signature over the view, as the chat does) and
+// only scrolled otherwise. While building, every tap target is recorded in c->hit (rows first, their
+// controls after, so a tap is matched against the controls before the row).
+namespace {
+enum : uint8_t { kHitTile = 1, kHitItem, kHitStep, kHitSeg, kHitPick };
+
+lv_obj_t* box(lv_obj_t* parent) {
+  lv_obj_t* o = lv_obj_create(parent);
+  noStyle(o);
+  lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+  return o;
+}
+
+lv_obj_t* text(lv_obj_t* parent, const lv_font_t* f, uint32_t col) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_style_text_font(l, f, 0);
+  lv_obj_set_style_text_color(l, lv_color_hex(col), 0);
+  return l;
+}
+
+// A small rounded button (the stepper's - / +, the picker's arrow).
+lv_obj_t* smallBtn(lv_obj_t* parent, const char* t, int w) {
+  lv_obj_t* l = lv_label_create(parent);
+  lv_obj_set_size(l, w, 30);
+  lv_obj_set_style_text_font(l, &dm_font_20, 0);
+  lv_obj_set_style_text_color(l, lv_color_white(), 0);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_style_pad_top(l, 2, 0);
+  lv_obj_set_style_radius(l, 8, 0);
+  lv_obj_set_style_bg_color(l, lv_color_hex(kColTile), 0);
+  lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(l, lv_color_hex(0x3A4354), 0);
+  lv_obj_set_style_border_width(l, 1, 0);
+  lv_label_set_text(l, t);
+  return l;
+}
+
+uint32_t rgb565to24(uint16_t v) {
+  return (uint32_t(((v >> 11) & 0x1F) * 255 / 31) << 16) | (uint32_t(((v >> 5) & 0x3F) * 255 / 63) << 8) |
+         uint32_t((v & 0x1F) * 255 / 31);
+}
+}  // namespace
+
+void AppUi::lvDrawSettings(const SettingsUi::TView& v) {
   LvChat* c = lvc_;
-  static SettingsUi::View v;
-  menu_->view(v, kSRows);
-  for (int r = 0; r < kSRows; ++r) {
-    lv_obj_t* row = c->srow[r];
-    if (r >= v.nrows) {
-      lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
-      continue;
-    }
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_HIDDEN);
-    const SettingsUi::ViewRow& w = v.rows[r];
-    uint16_t bg = 0, fl = w.color, fv = color::White;
-    bool fill = false;
-    char lab[56];
-    switch (w.kind) {
-      case SettingsUi::ViewRow::Header:
-        fill = true;
-        bg = w.sel && !tab_focus_ ? color::Select : w.color;  // selected header = the selection bar
-        fl = color::Black;
-        snprintf(lab, sizeof(lab), "%s", w.label);
-        break;
-      case SettingsUi::ViewRow::Item: {
-        char tl[56];
-        snprintf(lab, sizeof(lab), "%s%s", w.changed ? "* " : "", i18n::tr(w.label, tl, sizeof(tl)));
-        if (w.locked) fl = fv = color::Dim;
-        if (w.sel && !tab_focus_) {
-          fill = true;
-          bg = v.editing ? color::Yellow : (w.locked ? color::Gray : color::Select);
-          fl = fv = color::Black;
+  using TK = SettingsUi::TKind;
+  const bool tb = tb_nav_;  // the trackball's selection is only shown while it is used
+  // The signature: everything that is drawn.
+  uint32_t sig = fnv(2166136261u, &v.mode, sizeof(v.mode));
+  sig = fnv(sig, v.title, std::strlen(v.title));
+  sig = fnv(sig, &tb, sizeof(tb));
+  for (int t = 0; t < v.ntiles; ++t) {
+    const SettingsUi::TTile& w = v.tiles[t];
+    sig = fnv(sig, w.sub, std::strlen(w.sub));
+    sig = fnv(sig, w.sub2, std::strlen(w.sub2));
+    const uint8_t f[3] = {uint8_t(w.on), uint8_t(w.changed), uint8_t(w.sel && tb)};
+    sig = fnv(sig, f, sizeof(f));
+  }
+  for (int k = 0; k < v.nitems; ++k) {
+    const SettingsUi::TItem& w = v.items[k];
+    sig = fnv(sig, w.value, std::strlen(w.value));
+    const uint8_t f[7] = {w.on, w.locked, w.changed, uint8_t(w.sel && tb), w.editing, w.armed, uint8_t(w.cur)};
+    sig = fnv(sig, f, sizeof(f));
+  }
+  const int pk[3] = {v.npick, v.pick_cur, tb ? v.pick_sel : -1};
+  sig = fnv(sig, pk, sizeof(pk));
+  sig = fnv(sig, v.filter, std::strlen(v.filter));
+  // A new page starts at the top.
+  const uint32_t page = fnv(fnv(2166136261u, &v.mode, sizeof(v.mode)), v.title, std::strlen(v.title));
+  if (page != c->spage) {
+    c->spage = page;
+    set_scroll_ = 0;
+    c->ssel_seen = -99;
+    c->sfresh = true;
+  }
+
+  if (sig != c->ssig) {
+    c->ssig = sig;
+    lv_obj_clean(c->sx);
+    c->nhit = 0;
+    c->ssel_obj = c->scur_obj = nullptr;
+    auto hit = [&](lv_obj_t* o, uint8_t act, int def, int arg) {
+      if (c->nhit < LvChat::kHits) c->hit[c->nhit++] = {o, act, int16_t(def), int8_t(arg)};
+    };
+    auto frame = [&](lv_obj_t* o, bool sel, uint32_t border) {
+      lv_obj_set_style_radius(o, 10, 0);
+      lv_obj_set_style_bg_color(o, lv_color_hex(kColTile), 0);
+      lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+      lv_obj_set_style_border_width(o, sel ? 3 : 2, 0);
+      lv_obj_set_style_border_color(o, lv_color_hex(sel ? 0x00FFFF : border), 0);
+    };
+
+    if (v.mode == SettingsUi::TMode::Home) {
+      // The two networks as cards, then the other groups as tiles (3 per row).
+      lv_obj_t* cards = box(c->sx);
+      lv_obj_set_size(cards, LV_PCT(100), LV_SIZE_CONTENT);
+      lv_obj_set_style_pad_column(cards, 6, 0);
+      lv_obj_set_flex_flow(cards, LV_FLEX_FLOW_ROW);
+      lv_obj_t* grid = box(c->sx);
+      lv_obj_set_size(grid, LV_PCT(100), LV_SIZE_CONTENT);
+      lv_obj_set_style_pad_column(grid, 6, 0);
+      lv_obj_set_style_pad_row(grid, 6, 0);
+      lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
+      for (int t = 0; t < v.ntiles; ++t) {
+        const SettingsUi::TTile& w = v.tiles[t];
+        const bool mc = std::strcmp(w.name, "MeshCore") == 0;
+        lv_obj_t* o = box(w.card ? cards : grid);
+        frame(o, w.sel && tb, kColLine);
+        lv_obj_set_style_pad_all(o, 6, 0);
+        if (w.sel && tb) c->ssel_obj = o;
+        if (w.card) {
+          lv_obj_set_flex_grow(o, 1);
+          lv_obj_set_height(o, 66);
+          lv_obj_t* n = text(o, &dm_font_16, mc ? kColMc : kColMt);
+          lv_obj_set_pos(n, 0, 0);
+          setText(n, w.name);
+          lv_obj_t* pill = text(o, &dm_font_12, 0x0E1116);
+          pillStyle(pill, 0x0E1116, w.on ? 0x3DD68C : 0x5A6270);
+          lv_obj_align(pill, LV_ALIGN_TOP_RIGHT, 0, 1);
+          setText(pill, w.on ? "ON" : "OFF");
+          for (int r = 0; r < 2; ++r) {
+            lv_obj_t* l = text(o, &dm_font_12, kColMuted);
+            lv_obj_set_size(l, 136, 16);
+            lv_obj_set_pos(l, 0, 22 + r * 16);
+            lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+            setText(l, r ? w.sub2 : w.sub);  // "%s · %s": the captured words (send on ...) are translated
+          }
+        } else {
+          lv_obj_set_size(o, (kW - 12 - 12) / 3, 54);
+          lv_obj_t* dot = box(o);
+          lv_obj_set_size(dot, 8, 8);
+          lv_obj_set_pos(dot, 0, 5);
+          lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+          lv_obj_set_style_bg_color(dot, c565(w.color), 0);
+          lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+          lv_obj_t* n = text(o, &dm_font_14, 0xFFFFFF);  // one line each (fixed height: LONG_DOT cuts)
+          lv_obj_set_pos(n, 12, 0);
+          lv_obj_set_size(n, 72, 18);
+          lv_label_set_long_mode(n, LV_LABEL_LONG_DOT);
+          setText(n, w.name);
+          lv_obj_t* l = text(o, &dm_font_12, kColMuted);
+          lv_obj_set_pos(l, 0, 22);
+          lv_obj_set_size(l, 84, 16);
+          lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+          setText(l, w.sub);
         }
-        break;
+        if (w.changed) {  // unsaved changes in the group: an amber dot in the corner
+          lv_obj_t* d = box(o);
+          lv_obj_set_size(d, 8, 8);
+          lv_obj_align(d, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+          lv_obj_set_style_radius(d, LV_RADIUS_CIRCLE, 0);
+          lv_obj_set_style_bg_color(d, lv_color_hex(kColMt), 0);
+          lv_obj_set_style_bg_opa(d, LV_OPA_COVER, 0);
+        }
+        hit(o, kHitTile, -1, t);
       }
-      case SettingsUi::ViewRow::Empty: {
-        char tl[56];
-        snprintf(lab, sizeof(lab), "  %s", i18n::tr(w.label, tl, sizeof(tl)));
-        fl = color::Gray;
-        break;
+    } else if (v.mode == SettingsUi::TMode::Group) {
+      for (int k = 0; k < v.nitems; ++k) {
+        const SettingsUi::TItem& w = v.items[k];
+        lv_obj_t* row = box(c->sx);
+        lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_min_height(row, 40, 0);
+        lv_obj_set_style_pad_hor(row, 6, 0);
+        lv_obj_set_style_pad_ver(row, 4, 0);
+        lv_obj_set_style_pad_row(row, 4, 0);
+        lv_obj_set_style_radius(row, 8, 0);
+        lv_obj_set_style_border_side(row, w.sel && tb ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(row, w.sel && tb ? 2 : 1, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(w.sel && tb ? 0x00FFFF : kColLine), 0);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        if (w.locked) lv_obj_set_style_opa(row, LV_OPA_40, 0);
+        if (w.sel && tb) c->ssel_obj = row;
+        hit(row, kHitItem, w.def, 0);
+        lv_obj_t* line = box(row);
+        lv_obj_set_size(line, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_column(line, 6, 0);
+        lv_obj_set_flex_flow(line, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(line, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        // The label (amber = changed, not saved) and "restart" for radio settings.
+        lv_obj_t* lab = text(line, &dm_font_16, w.changed ? kColMt : 0xFFFFFF);
+        lv_obj_set_flex_grow(lab, 1);
+        lv_obj_set_height(lab, 20);  // one line: a long label is cut with "..." instead of wrapping
+        lv_label_set_long_mode(lab, LV_LABEL_LONG_DOT);
+        setText(lab, w.label);
+        if (w.restart) {  // needs a restart (radio): a small amber symbol, so the label keeps its room
+          lv_obj_t* r = text(line, &dm_font_14, kColMt);
+          lv_label_set_text(r, LV_SYMBOL_REFRESH);
+        }
+        switch (w.kind) {
+          case TK::Bool: {  // a switch
+            lv_obj_t* tr = box(line);
+            lv_obj_set_size(tr, 48, 28);
+            lv_obj_set_style_radius(tr, 14, 0);
+            lv_obj_set_style_bg_color(tr, lv_color_hex(w.on ? 0x3DD68C : 0x3A4354), 0);
+            lv_obj_set_style_bg_opa(tr, LV_OPA_COVER, 0);
+            lv_obj_t* kn = box(tr);
+            lv_obj_set_size(kn, 22, 22);
+            lv_obj_set_pos(kn, w.on ? 23 : 3, 3);
+            lv_obj_set_style_radius(kn, LV_RADIUS_CIRCLE, 0);
+            lv_obj_set_style_bg_color(kn, lv_color_hex(0x0E1116), 0);
+            lv_obj_set_style_bg_opa(kn, LV_OPA_COVER, 0);
+            hit(tr, kHitItem, w.def, 0);
+            break;
+          }
+          case TK::Int: {  // - value +
+            lv_obj_t* m = smallBtn(line, "-", 34);
+            lv_obj_t* val = text(line, &dm_font_14, w.editing ? 0xFFE000 : 0xFFFFFF);
+            lv_obj_set_width(val, 62);
+            lv_obj_set_style_text_align(val, LV_TEXT_ALIGN_CENTER, 0);
+            lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+            setText(val, w.value);
+            lv_obj_t* p = smallBtn(line, "+", 34);
+            hit(m, kHitStep, w.def, -1);
+            hit(p, kHitStep, w.def, 1);
+            break;
+          }
+          case TK::Pick: {  // the value and an arrow: the picker
+            lv_obj_t* val = text(line, &dm_font_14, 0xC7CEDA);
+            lv_obj_set_style_max_width(val, 130, 0);
+            lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+            setRaw(val, w.value);
+            lv_obj_t* a = text(line, &dm_font_14, kColMuted);
+            lv_label_set_text(a, LV_SYMBOL_RIGHT);
+            break;
+          }
+          case TK::Action: {
+            lv_obj_t* val = text(line, &dm_font_12, w.armed ? 0xFF6B6B : kColMuted);
+            lv_obj_set_style_max_width(val, 120, 0);
+            lv_label_set_long_mode(val, LV_LABEL_LONG_DOT);
+            setText(val, w.value);
+            lv_obj_t* a = text(line, &dm_font_14, kColMuted);
+            lv_label_set_text(a, LV_SYMBOL_RIGHT);
+            break;
+          }
+          case TK::Text: break;  // the field is on its own line below
+          case TK::Seg: break;   // the buttons are on their own line below
+        }
+        if (w.kind == TK::Text) {  // a text field (tap = type; tap again or Enter = done)
+          lv_obj_t* f = text(row, &dm_font_14, w.raw ? 0xFFFFFF : kColMuted);
+          lv_obj_set_width(f, LV_PCT(100));
+          lv_obj_set_style_bg_color(f, lv_color_hex(kColTile), 0);
+          lv_obj_set_style_bg_opa(f, LV_OPA_COVER, 0);
+          lv_obj_set_style_border_width(f, w.editing ? 2 : 1, 0);
+          lv_obj_set_style_border_color(f, lv_color_hex(w.editing ? 0xFFE000 : 0x3A4354), 0);
+          lv_obj_set_style_radius(f, 6, 0);
+          lv_obj_set_style_pad_hor(f, 6, 0);
+          lv_obj_set_style_pad_ver(f, 5, 0);
+          lv_label_set_long_mode(f, LV_LABEL_LONG_DOT);
+          char t[80];
+          snprintf(t, sizeof(t), "%s%s", w.value, w.editing ? "_" : "");
+          if (w.raw || w.editing) setRaw(f, t);
+          else setText(f, t);
+        } else if (w.kind == TK::Seg) {  // 2-3 choices as buttons
+          lv_obj_t* sg = box(row);
+          lv_obj_set_size(sg, LV_PCT(100), LV_SIZE_CONTENT);
+          lv_obj_set_style_bg_color(sg, lv_color_hex(kColTile), 0);
+          lv_obj_set_style_bg_opa(sg, LV_OPA_COVER, 0);
+          lv_obj_set_style_radius(sg, 8, 0);
+          lv_obj_set_style_pad_all(sg, 3, 0);
+          lv_obj_set_style_pad_column(sg, 3, 0);
+          lv_obj_set_flex_flow(sg, LV_FLEX_FLOW_ROW);
+          for (int j = 0; j < w.nseg; ++j) {
+            lv_obj_t* b = text(sg, &dm_font_14, j == w.cur ? 0x0E1116 : 0xC7CEDA);
+            lv_obj_set_flex_grow(b, 1);
+            lv_obj_set_height(b, 28);
+            lv_obj_set_style_pad_top(b, 6, 0);
+            lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_radius(b, 6, 0);
+            lv_obj_set_style_bg_color(b, lv_color_hex(0xE8ECF2), 0);
+            lv_obj_set_style_bg_opa(b, j == w.cur ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            lv_label_set_long_mode(b, LV_LABEL_LONG_DOT);
+            setText(b, w.seg[j]);
+            hit(b, kHitSeg, w.def, j);
+          }
+        }
       }
-      default:
-        lab[0] = 0;
-        break;
+    } else {  // the picker: filter line, then the options with a radio mark
+      lv_obj_t* fl = text(c->sx, &dm_font_14, v.filter[0] ? 0xFFFFFF : kColMuted);
+      lv_obj_set_width(fl, LV_PCT(100));
+      lv_obj_set_style_pad_hor(fl, 4, 0);
+      if (v.filter[0]) {
+        char t[48];
+        snprintf(t, sizeof(t), LV_SYMBOL_EDIT " %s_", v.filter);
+        setRaw(fl, t);
+      } else {
+        setText(fl, "Type to filter, tap to choose");
+      }
+      for (int k = 0; k < v.npick; ++k) {
+        const bool cur = k == v.pick_cur, sel = tb && k == v.pick_sel;
+        lv_obj_t* row = box(c->sx);
+        lv_obj_set_size(row, LV_PCT(100), 34);
+        lv_obj_set_style_pad_hor(row, 8, 0);
+        lv_obj_set_style_pad_column(row, 10, 0);
+        lv_obj_set_style_radius(row, 8, 0);
+        lv_obj_set_style_border_side(row, sel ? LV_BORDER_SIDE_FULL : LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(row, sel ? 2 : 1, 0);
+        lv_obj_set_style_border_color(row, lv_color_hex(sel ? 0x00FFFF : kColLine), 0);
+        lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_t* r = box(row);
+        lv_obj_set_size(r, 18, 18);
+        lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(r, cur ? 5 : 2, 0);
+        lv_obj_set_style_border_color(r, lv_color_hex(cur ? rgb565to24(v.color) : 0x5A6270), 0);
+        lv_obj_t* l = text(row, &dm_font_16, cur ? 0xFFFFFF : 0xC7CEDA);
+        lv_obj_set_flex_grow(l, 1);
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        setRaw(l, menu_->pickOpt(k));
+        if (sel) c->ssel_obj = row;
+        if (cur) c->scur_obj = row;
+        hit(row, kHitPick, -1, k);
+      }
+      if (!v.npick) {
+        lv_obj_t* l = text(c->sx, &dm_font_14, kColMuted);
+        setText(l, "No match");
+      }
     }
-    setText(c->slab[r], lab);
-    if (w.kind == SettingsUi::ViewRow::Item && w.raw) setRaw(c->sval[r], w.value);  // typed text (a name ...)
-    else setText(c->sval[r], w.kind == SettingsUi::ViewRow::Item ? w.value : "");
-    lv_obj_set_style_bg_color(row, c565(bg), 0);
-    lv_obj_set_style_bg_opa(row, fill ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_radius(row, w.kind == SettingsUi::ViewRow::Header ? 4 : 0, 0);
-    lv_obj_set_height(row, w.kind == SettingsUi::ViewRow::Blank ? 6 : kSRowH);
-    lv_obj_set_style_text_color(c->slab[r], c565(fl), 0);
-    lv_obj_set_style_text_color(c->sval[r], c565(fv), 0);
   }
-  setText(c->shelp, v.help);
-  lv_obj_set_style_text_color(c->shelp, c565(v.help_dim ? color::Dim : color::White), 0);
-  setText(c->shint, v.hint);
-  lv_obj_set_style_text_color(c->shint, c565(v.hint_fg), 0);
-  for (int b = 0; b < 2; ++b) {
-    const bool sel = (b == 0 ? v.save_sel : v.cancel_sel) && !tab_focus_;
-    lv_obj_set_style_bg_opa(c->sbtn[b], sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_color(c->sbtn[b], c565(sel ? color::Select : (v.changed ? color::White : color::Gray)), 0);
-    lv_obj_set_style_text_color(c->sbtn[b], sel ? lv_color_black() : c565(v.changed ? color::White : color::Gray), 0);
+
+  // The Save bar: changes not saved (Cancel / Save), or a short message from the menu.
+  const bool bar = v.changed || v.note[0];
+  if (bar) {
+    lv_obj_clear_flag(c->sbar, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(c->sbar);
+    if (v.note[0]) setText(c->sbar_lab, v.note);
+    else setText(c->sbar_lab, "Unsaved changes");
+    lv_obj_set_style_text_color(c->sbar_lab, v.note[0] ? c565(v.note_fg) : lv_color_hex(kColMt), 0);
+    for (int b = 0; b < 2; ++b) {
+      if (v.changed) lv_obj_clear_flag(c->sbar_btn[b], LV_OBJ_FLAG_HIDDEN);
+      else lv_obj_add_flag(c->sbar_btn[b], LV_OBJ_FLAG_HIDDEN);
+      const bool sel = tb && (b == 0 ? v.cancel_sel : v.save_sel);
+      lv_obj_set_style_border_width(c->sbar_btn[b], sel ? 2 : 0, 0);
+    }
+  } else {
+    lv_obj_add_flag(c->sbar, LV_OBJ_FLAG_HIDDEN);
   }
+  lv_obj_set_style_pad_bottom(c->sx, bar ? 48 : 6, 0);
+
+  // Scrolling: the finger (set_scroll_), or the trackball's row brought into view.
+  lv_obj_update_layout(c->sx);
+  const int sel_key = v.mode == SettingsUi::TMode::Picker ? v.pick_sel : v.mode == SettingsUi::TMode::Home ? 1000 : 2000;
+  if (tb && c->ssel_obj) {
+    int key = sel_key;
+    for (int k = 0; k < v.nitems; ++k)
+      if (v.items[k].sel) key += v.items[k].def;
+    for (int t = 0; t < v.ntiles; ++t)
+      if (v.tiles[t].sel) key += t;
+    if (key != c->ssel_seen) {
+      c->ssel_seen = key;
+      lv_obj_scroll_to_view(c->ssel_obj, LV_ANIM_OFF);
+      set_scroll_ = lv_obj_get_scroll_y(c->sx);
+    }
+  }
+  if (c->sfresh) {  // the picker opens at its current choice
+    c->sfresh = false;
+    if (c->scur_obj) {
+      lv_obj_scroll_to_view(c->scur_obj, LV_ANIM_OFF);
+      set_scroll_ = lv_obj_get_scroll_y(c->sx);
+    }
+  }
+  const int max = lv_obj_get_scroll_y(c->sx) + lv_obj_get_scroll_bottom(c->sx);
+  if (set_scroll_ > max) set_scroll_ = max;
+  if (set_scroll_ < 0) set_scroll_ = 0;
+  if (lv_obj_get_scroll_y(c->sx) != set_scroll_) lv_obj_scroll_to_y(c->sx, set_scroll_, LV_ANIM_OFF);
 }
 
 // Subscreen with a data model: the rows in Settings style (label on the left, value on the right,
@@ -2068,25 +2450,36 @@ bool AppUi::lvTap(int x, int y) {
       }
     }
   }
-  if (scr_ == ScrSettings && menu_) {
+  if (scr_ == ScrSettings && menu_) {  // the touch pages: the Save bar, then the recorded tap targets
     lv_area_t a;
-    for (int b = 0; b < 2; ++b) {
-      lv_obj_get_coords(c->sbtn[b], &a);
-      if (y >= a.y1 - 4 && y <= a.y2 + 4 && x >= a.x1 - 10 && x <= a.x2 + 10) {
-        menu_->tapButton(b);
+    if (!lv_obj_has_flag(c->sbar, LV_OBJ_FLAG_HIDDEN)) {
+      lv_obj_get_coords(c->sbar, &a);
+      if (y >= a.y1) {
+        for (int b = 0; b < 2; ++b) {
+          if (lv_obj_has_flag(c->sbar_btn[b], LV_OBJ_FLAG_HIDDEN)) continue;
+          lv_obj_get_coords(c->sbar_btn[b], &a);
+          if (x >= a.x1 - 6 && x <= a.x2 + 6) menu_->tapButton(b == 0 ? 1 : 0);  // 0 = Save, 1 = Cancel
+        }
         dirty_ = true;
         return true;
       }
     }
-    for (int r = 0; r < kSRows; ++r) {
-      if (lv_obj_has_flag(c->srow[r], LV_OBJ_FLAG_HIDDEN)) continue;
-      lv_obj_get_coords(c->srow[r], &a);
-      if (y >= a.y1 && y <= a.y2) {
-        menu_->tapRow(r);
-        dirty_ = true;
-        return true;
+    for (int k = c->nhit - 1; k >= 0; --k) {  // controls were recorded after their row: they win
+      const LvChat::Hit& h = c->hit[k];
+      lv_obj_get_coords(h.o, &a);
+      const int m = h.act == kHitStep || h.act == kHitSeg ? 4 : 0;  // a finger margin on small buttons
+      if (x < a.x1 - m || x > a.x2 + m || y < a.y1 - m || y > a.y2 + m) continue;
+      switch (h.act) {
+        case kHitTile: menu_->touchTile(h.arg); break;
+        case kHitItem: menu_->touchItem(h.def); break;
+        case kHitStep: menu_->touchStep(h.def, h.arg); break;
+        case kHitSeg: menu_->touchSeg(h.def, h.arg); break;
+        case kHitPick: menu_->touchPick(h.arg); break;
+        default: break;
       }
+      break;
     }
+    dirty_ = true;
     return true;
   }
   if (scr_ == ScrChannels && chan_) {

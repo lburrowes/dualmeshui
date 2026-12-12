@@ -173,6 +173,12 @@ Contacts	Kontakter
 > %s_	
 %s  flood  %s	
 %s  %u hop  %s	
+ON	TIL
+OFF	FRA
+ %s_	
+Type to filter, tap to choose	Skriv for at filtrere, tryk for at vælge
+No match	Intet match
+Unsaved changes	Ændringer ikke gemt
 > %s	
 -> %s  %d m %s (%.0f°)	
 -> %s  %.1f km %s (%.0f°)	
@@ -395,8 +401,6 @@ Module: %lu baud, %lu sentences	Modul: %lu baud, %lu sætninger
 Module: searching for baud and pins ...	Modul: leder efter baud og pinde ...
 %s from %s	%s fra %s
 GPS	
-ON	TIL
-OFF	FRA
 Satellites	Satellitter
 %u used, %u seen, HDOP %u.%u	%u brugt, %u set, HDOP %u.%u
 Latitude	Bredde
@@ -867,8 +871,21 @@ Applies until restart (no SD)	Gælder til genstart (intet SD)
 Saved - restarting the radio...	Gemt - genstarter radioen...
 Changes cancelled	Ændringer annulleret
 No changes	Ingen ændringer
+tap again = run	tryk igen = udfør
+%s · %s	
+own radio	egen radio
+send on	sender
+listen only	lytter kun
+%s dBm · position %s	
+LONG_FAST	
+%s dBm · %s	
+Radio, nets, power	Radio, net, strøm
+DualMesh-XXXX	
+On	Til
+Brightness %s	Lysstyrke %s
+%d settings	%d indstillinger
 Not possible	Ikke muligt
-Click again within 4 s to run	Klik igen inden 4 s for at udføre
+Tap again within 4 s to run	Tryk igen inden 4 s for at udføre
 (no settings yet)	(ingen indstillinger endnu)
 click again = run	klik igen = udfør
 Click: close the group	Klik: luk gruppen
@@ -1028,7 +1045,6 @@ Largest gap MT/MC	Største hul MT/MC
 (set)	
 (empty)	
 %s=%.60s	
-LONG_FAST	
 LongFast	
 Test: at least %lu min (10%% airtime)	Test: mindst %lu min (10%% airtime)
 At least one network must be turned on	Mindst ét net skal være slået til

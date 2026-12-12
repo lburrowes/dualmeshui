@@ -24,6 +24,13 @@ top. A release is only built when its version has a section here (`tools/release
 - Backspace on the map goes Home (was the tab bar); left from the first tab with the trackball goes
   Home. Settings shows 6 rows (the header is taller).
 - A full-screen QR code (Bug report) closes with a tap.
+- Settings, touch first: it opens on a category home with MeshCore and Meshtastic as two cards (on/off,
+  preset or region, power, send/position at a glance) and the other groups as tiles. Each group has its own
+  page with real controls: switches for on/off, - / + steppers for numbers, buttons for 2-3 choices, a
+  picker page for long lists (presets, regions, languages; type to filter), and text fields. Settings that
+  need a restart have a ↻ mark. Changes collect in a Save / Cancel bar at the bottom. The header's back
+  button and Backspace go one level back; the trackball moves through the same pages.
+- Home's Radio tile opens Settings with the two networks on top (Status is a tile there).
 
 ## [0.1.11] - 2026-12-07
 
