@@ -6,6 +6,9 @@ top. A release is only built when its version has a section here (`tools/release
 ## [0.1.12] - unreleased
 
 ### Fixed
+- MeshCore DMs: when your newest DM to a contact gets no receipt, the chat shows why it usually
+  happens (the other node does not have you as a contact, or has an old key, so it cannot read the
+  DM and stays silent) and a **Send advert** button that sends a flood advert in one tap.
 - Meshtastic DMs: a message that another node was heard repeating, but whose receipt (ACK) never
   came back, now shows "sent to mesh" instead of "FAILED", as the Meshtastic app does. The debug log
   says `SENT TO MESH (relayed, but no ACK)`. Only a DM that nobody was heard repeating after
@@ -18,8 +21,25 @@ top. A release is only built when its version has a section here (`tools/release
 - Quick replies in the chat ("OK", "On my way", "Where?" and your GPS position): one tap sends.
   A Send button next to the input.
 - Alt+H goes Home from anywhere.
+- A bottom bar on the main screens: Chats, Contacts, Home, Map, Settings, with unread badges. Tap
+  to switch; with the trackball, up from the top of a list reaches the bar and left/right switches.
+- Chats: every channel and DM in one list, newest first, with the last message, its time, the
+  network tag and unread count. One tap opens the conversation; drag the list with a finger. The
+  last row, "Manage channels", opens the channel page (add, join, scan, hide).
+- Home is now a dashboard: MeshCore and Meshtastic cards (on/off, nodes heard; a tap opens their
+  settings), the newest message (a tap opens it), GPS (a tap opens the map) and SOS. Keys: C Chats,
+  N Contacts, M Map, S Settings.
+- Quick replies are your own: Settings > Messages > Quick reply 1-5 (empty = not shown) and
+  "Position button". The row scrolls sideways with a finger when they do not fit.
+- The chat list on the T-Deck is filled from the SD card at start (the last message of each
+  conversation), so Chats and Home show the history right after a restart.
 
 ### Changed
+- The main screens (Home, Chats, Contacts, Map, the Settings home) have a thin 22 px status bar
+  (screen name or a short note, MC, MT, GPS, battery, time) instead of the header; a conversation, a
+  settings page or a subscreen keeps the header with its back button. Back from a chat goes to the
+  list it was opened from (Chats, Contacts or Channels).
+- The map's buttons are 40 px (four fit between the two bars).
 - Touch first: the 22 px tab bar is replaced by a 36 px header with a back button (list → Home,
   chat → list, a subscreen → where it was opened from) and the screen's title; tapping the title of a
   chat opens the channel's/contact's menu (was the title line).

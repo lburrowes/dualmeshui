@@ -2715,6 +2715,12 @@ void setup() {
       defaultSetting("meshcore_test_text", "");
       defaultSetting("meshcore_test_interval_min", "15");
       defaultSetting("meshcore_tx", "1");
+      defaultSetting("quick_1", "OK");  // the chat's quick replies (12 Dec 2026)
+      defaultSetting("quick_2", "On my way");
+      defaultSetting("quick_3", "Where are you?");
+      defaultSetting("quick_4", "");
+      defaultSetting("quick_5", "");
+      defaultSetting("quick_position", "1");
       defaultSetting("trackball_sensitivity", "5");
       defaultSetting("trackball_invert_x", "0");
       defaultSetting("trackball_invert_y", "0");
@@ -2819,6 +2825,7 @@ void setup() {
   if (g_store.mounted()) loadMcPresetsFromSd();  // before the radio and the menu look up presets
   g_msgs.begin(100);
   g_msgs.setSd(g_store.mounted());
+  g_msgs.scanSd();  // the Chats list: each conversation's last message
   g_msgs.setLimits(g_store.getInt("msgs_per_channel", 200), g_store.getInt("msgs_per_dm", 200));
   g_msgs.setDayLimits(g_store.getInt("msgs_days_channel", 0), g_store.getInt("msgs_days_dm", 0));
   g_mc_node.setStore(&g_msgs);

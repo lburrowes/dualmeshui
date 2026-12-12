@@ -48,9 +48,11 @@ Could not delete %.20s	Kunne ikke slette %.20s
 %s (MC)	%s (MC)
 %s (MT)	%s (MT)
 DM %s (MT)	DM %s (MT)
+No longer in your contacts	Ikke længere i dine kontakter
 SOS is not available	SOS er ikke tilgængelig
 On my way	På vej
-Where?	Hvor?
+Where are you?	Hvor er du?
+quick_%d	quick_%d
 Sent to %.30s	Sendt til %.30s
 Not sent (Allow send is off?)	Ikke sendt (Må sende er fra?)
 Traceroute sent, waiting for reply	Traceroute sendt, venter på svar
@@ -65,6 +67,7 @@ Contact	Kontakt
 Map	Kort
 Settings	Indst.
 Home	Hjem
+Chats	Samtaler
 SOS confirmation	SOS-bekræftelse
 New firmware	Ny firmware
 DualMesh %s is available on GitHub	DualMesh %s er klar på GitHub
@@ -151,6 +154,8 @@ No messages in this conversation yet	Ingen beskeder endnu i denne samtale
 !%s	!%s
 Me	Mig
 %s%.*s	%s%.*s
+No receipt. Does %s have you as a contact? Their node can only read your DM with your current key. Send an advert, then try again.	Ingen kvittering. Har %s dig som kontakt? Deres node kan kun læse din DM med din nuværende nøgle. Send en advert, og prøv igen.
+Send advert	Send advert
 No conversation selected	Ingen samtale valgt
 Channels	Kanaler
 Contacts	Kontakter
@@ -172,15 +177,41 @@ Zoom %d  %.5f, %.5f%s	Zoom %d  %.5f, %.5f%s
 Click/Enter on a contact: write DM	Klik/Enter på en kontakt: skriv DM
 Type to send to %s	Skriv for at sende til %s
 Type a message, then tap Send	Skriv en besked, og tryk Send
-%lu unread	%lu ulæste
-Up to date	Intet nyt
+Advert could not be sent	Advert kunne ikke sendes
+Jan	jan
+Feb	feb
+Mar	mar
+Apr	apr
+Jun	jun
+Jul	jul
+Aug	aug
+Sep	sep
+Oct	okt
+Nov	nov
+Dec	dec
+Sun	søn
+Mon	man
+Tue	tir
+Wed	ons
+Thu	tor
+Fri	fre
+Sat	lør
+%s: %s	%s: %s
+You	Dig
 %d heard	%d hørt
+Turned off	Slået fra
+NEWEST · %lu unread	NYESTE · %lu ulæste
+NEWEST	NYESTE
+%s · %s	%s · %s
+No messages yet	Ingen beskeder endnu
 GPS fix	GPS-fix
 No GPS fix	Intet GPS-fix
-Off	Fra
+%.4f, %.4f	%.4f, %.4f
+Tap for the map	Tryk for kortet
 ACTIVE	AKTIV
-Asks first	Spørger først
-All options	Alle valg
+asks first	spørger først
+Manage channels	Administrer kanaler
+Add, join, scan, hide	Tilføj, tilmeld, skan, skjul
 Meshtastic app connected	Meshtastic-app forbundet
 Waiting for the Meshtastic app	Venter på Meshtastic-appen
 Name	Navn
@@ -290,6 +321,7 @@ Use the SD card in the right T-Deck,	Brug SD-kortet i den rigtige T-Deck,
 or reset DualMesh (R + JA, USB).	eller nulstil DualMesh (R + JA, USB).
 eFuse: key exists (block %d) and can be used	eFuse: nøgle findes (blok %d) og kan bruges
 eFuse: no key, %d free slots	eFuse: ingen nøgle, %d frie pladser
+Off	Fra
 Chip ID	Chip-ID
 Password	Kode
 plain text	almindelig tekst
@@ -541,6 +573,8 @@ Cancelled (not RESET)	Fortrudt (ikke NULSTIL)
 Reset - restarting	Nulstillet - genstarter
 Reset partly failed	Nulstilling fejlede delvist
 no	nej
+Your own quick replies, shown above the input in a chat. A tap sends it; drag the row sideways to see them all. Empty = not shown.	Dine egne hurtigsvar over indtastningen i en samtale. Et tryk sender. Træk rækken til siden for at se alle. Tom = vises ikke.
+A quick reply that sends your GPS position (only shown with a GPS fix).	Et hurtigsvar der sender din GPS-position (kun med GPS-fix).
 Shows radio, networks, time, WiFi, GPS, battery and received packets. Click to open; click again to go back.	Viser radio, net, tid, WiFi, GPS, batteri og modtagne pakker. Klik for at åbne; klik igen for at gå tilbage.
 Your name on the network: MeshCore's name and Meshtastic's long name. Example: DualMesh_Anna. Empty = DualMesh-XXXX.	Dit navn på nettet: MeshCores navn og Meshtastics lange navn. Eksempel: DualMesh_Anna. Tom = DualMesh-XXXX.
 Meshtastic's short name, at most 4 chars, shown in lists and on maps. Example: GEEK. Empty = automatic.	Meshtastics korte navn, højst 4 tegn, vises i lister og på kort. Eksempel: GEEK. Tom = automatisk.
@@ -690,6 +724,13 @@ Clear open chat	Ryd åben chat
 (click twice)	(klik 2 gange)
 Clear chan. chats	Ryd kanal-chats
 SOS interval, min	SOS-interval, min
+Quick reply 1	Hurtigsvar 1
+(not shown)	(vises ikke)
+Quick reply 2	Hurtigsvar 2
+Quick reply 3	Hurtigsvar 3
+Quick reply 4	Hurtigsvar 4
+Quick reply 5	Hurtigsvar 5
+Position button	Positionsknap
 Brightness	Lysstyrke
 Off after, sec	Sluk efter, sek
 Off on USB too	Sluk også på USB
@@ -753,7 +794,6 @@ Saved - restarting the radio...	Gemt - genstarter radioen...
 Changes cancelled	Ændringer annulleret
 No changes	Ingen ændringer
 tap again = run	tryk igen = udfør
-%s · %s	%s · %s
 own radio	egen radio
 send on	sender
 listen only	lytter kun
@@ -872,6 +912,7 @@ not connected	ikke forbundet
 %u satellites	%u satellitter
 searching	søger
 %s: turned off (Settings)	%s: slået fra (Indst.)
+Radio	Radio
 %.3f MHz, BW %.1f, SF%u, CR4/%u	%.3f MHz, BW %.1f, SF%u, CR4/%u
 Activity	Aktivitet
 CAD %lu, packets %lu, noise %.1f%%	CAD %lu, pakker %lu, støj %.1f%%
@@ -894,7 +935,6 @@ At least one network must be turned on	Mindst ét net skal være slået til
 Flood advert: off or at least 3 h	Flood-advert: fra eller mindst 3 t
 MeshCore is not running	MeshCore kører ikke
 "Allow send" is off (MeshCore)	"Må sende" er fra (MeshCore)
-Advert could not be sent	Advert kunne ikke sendes
 %s advert sent (%s position)	%s advert sendt (%s position)
 Flood	Flood-
 Local	Lokal
@@ -1046,7 +1086,6 @@ The key must be 16/32 bytes base64	Nøglen skal være 16/32 byte base64
 Type a name after #	Skriv et navn efter #
 Too many channels	For mange kanaler
 Could not add the channel	Kunne ikke tilføje kanalen
-%s: %s	%s: %s
 oem='%.8s' %s, %u B/sector, %u KB clusters, %lu clusters	oem='%.8s' %s, %u B/sektor, %u KB klynger, %lu klynger
 FAT32 with too few clusters (mkdosfs)	FAT32 med for få klynger (mkdosfs)
 FAT, but cannot be mounted	FAT, men kan ikke monteres

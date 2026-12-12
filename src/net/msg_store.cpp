@@ -77,8 +77,8 @@ MsgStore::Conv* MsgStore::conv(const char* id, bool create) {
   if (!create || !*id) return nullptr;
   if (n_convs_ >= kMaxConvs) return nullptr;
   Conv& c = convs_[n_convs_++];
+  c = Conv();
   snprintf(c.id, sizeof(c.id), "%s", id);
-  c.unread = 0;
   return &c;
 }
 
@@ -129,6 +129,7 @@ uint32_t MsgStore::push(const Msg& in, bool persist) {
   const bool seen = view_active_ && std::strcmp(m.conv, open_id_) == 0;
   if (incoming && !seen)
     if (Conv* c = conv(m.conv, true)) c->unread++;
+  noteLast(m);
   if (persist) appendFile(m);
   ++version_;
   if (hook_) hook_(m);
@@ -342,7 +343,11 @@ void MsgStore::forget(const char* key, bool prefix) {
   }
   if (match(open_id_)) v_head_ = v_count_ = 0;
   for (int i = 0; i < n_convs_; ++i)
-    if (match(convs_[i].id)) convs_[i].unread = 0;
+    if (match(convs_[i].id)) {
+      convs_[i].unread = 0;
+      convs_[i].text[0] = convs_[i].who[0] = 0;  // gone from the Chats list too
+      convs_[i].ts = 0;
+    }
   ++version_;
 }
 
@@ -396,6 +401,86 @@ void MsgStore::open(const char* id, const char* title) {
   if (view_active_)
     if (Conv* c = conv(open_id_, false)) c->unread = 0;
   ++version_;
+}
+
+// ---------------------------------------------------------------- the Chats list (12 Dec 2026)
+void MsgStore::noteLast(const Msg& m) {
+  if (!m.conv[0] || std::strncmp(m.conv, "zz_", 3) == 0) return;  // not the self test
+  Conv* c = conv(m.conv, true);
+  if (!c || (m.ts && m.ts < c->ts)) return;  // keep the newest
+  c->out = m.kind == Msg::ChannelOut || m.kind == Msg::DirectOut;
+  snprintf(c->who, sizeof(c->who), "%s", c->out ? "" : m.peer);
+  snprintf(c->text, sizeof(c->text), "%s", m.text);
+  c->ts = m.ts ? m.ts : c->ts;
+  c->net = m.net ? m.net : uint8_t(std::strncmp(m.conv, "mt", 2) == 0 ? 2 : 1);
+}
+
+int MsgStore::recent(Recent* out, int max) const {
+  int n = 0;
+  for (int i = 0; i < n_convs_ && n < max; ++i) {
+    const Conv& c = convs_[i];
+    if (!c.text[0] && !c.unread) continue;
+    Recent& r = out[n++];
+    snprintf(r.conv, sizeof(r.conv), "%s", c.id);
+    snprintf(r.who, sizeof(r.who), "%s", c.who);
+    snprintf(r.text, sizeof(r.text), "%s", c.text);
+    r.ts = c.ts;
+    r.unread = c.unread;
+    r.net = c.net;
+    r.out = c.out;
+  }
+  // Newest first (few entries: insertion sort).
+  for (int i = 1; i < n; ++i)
+    for (int j = i; j > 0 && out[j].ts > out[j - 1].ts; --j) {
+      Recent t = out[j];
+      out[j] = out[j - 1];
+      out[j - 1] = t;
+    }
+  return n;
+}
+
+// The last line of each conversation file: only the end of the file is read (one SD read each).
+void MsgStore::scanSd() {
+  if (!sd_) return;
+  DIR* d = opendir(kDir);
+  if (!d) return;
+  const uint32_t t0 = millis();
+  int files = 0;
+  while (dirent* e = readdir(d)) {
+    const char* nm = e->d_name;
+    const size_t len = std::strlen(nm);
+    if (len < 5 || len >= sizeof(Conv::id) + 4 || std::strcmp(nm + len - 4, ".txt") != 0) continue;
+    char id[sizeof(Conv::id)];
+    snprintf(id, sizeof(id), "%.*s", int(len - 4), nm);
+    if (std::strncmp(id, "zz_", 3) == 0) continue;
+    char p[64];
+    path(id, p, sizeof(p));
+    FILE* f = std::fopen(p, "r");
+    if (!f) continue;
+    static char tail[sizeof(Msg::peer) + sizeof(Msg::text) + 64];
+    std::fseek(f, 0, SEEK_END);
+    const long size = std::ftell(f);
+    const long from = size > long(sizeof(tail) - 1) ? size - long(sizeof(tail) - 1) : 0;
+    std::fseek(f, from, SEEK_SET);
+    const size_t got = std::fread(tail, 1, sizeof(tail) - 1, f);
+    std::fclose(f);
+    tail[got] = 0;
+    // The last complete line.
+    size_t endl = got;
+    while (endl && (tail[endl - 1] == '\n' || tail[endl - 1] == '\r')) --endl;
+    tail[endl] = 0;
+    char* line = std::strrchr(tail, '\n');
+    line = line ? line + 1 : tail;
+    Msg m;
+    if (!parseLine(line, m)) continue;
+    snprintf(m.conv, sizeof(m.conv), "%s", id);
+    m.net = std::strncmp(id, "mt", 2) == 0 ? 2 : 1;
+    noteLast(m);
+    if (++files % 8 == 0) vTaskDelay(1);  // shared SPI bus: let the radio get its turn
+  }
+  closedir(d);
+  ++version_;
+  DLOG.printf("[MSG] Chats list: %d conversations from SD (%lu ms)\n", files, (unsigned long)(millis() - t0));
 }
 
 }  // namespace dm

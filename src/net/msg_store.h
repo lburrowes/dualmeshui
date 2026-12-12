@@ -79,6 +79,20 @@ class MsgStore {
   bool viewActive() const { return view_active_; }  // Chat is shown (read at once)
   void setViewActive(bool on);
 
+  // The Chats list (touch-first UI, 12 Dec 2026): every conversation's last message, newest first.
+  // Filled by push() and, after start, from the last line of each file on SD (scanSd).
+  struct Recent {
+    char conv[20];
+    char who[24];   // the sender (peer) of the last message; "" = own
+    char text[48];  // the start of the last message
+    uint32_t ts;    // unix time of the last message (0 = unknown)
+    uint32_t unread;
+    uint8_t net;    // 1 MeshCore, 2 Meshtastic
+    bool out;       // the last message was sent by us
+  };
+  int recent(Recent* out, int max) const;
+  void scanSd();  // read the last message of every conversation file (once, after start)
+
   uint32_t unread(const char* conv) const;
   uint32_t totalUnread() const;
   uint32_t unreadPrefix(const char* prefix) const;  // e.g. "mcd_" = all DMs
@@ -96,7 +110,13 @@ class MsgStore {
   struct Conv {
     char id[20];
     uint32_t unread;
+    char who[24];  // the last message (for the Chats list)
+    char text[48];
+    uint32_t ts;
+    uint8_t net;
+    bool out;
   };
+  void noteLast(const Msg& m);
   Conv* conv(const char* id, bool create);
   void appendFile(const Msg& m);
   void loadFile(const char* id);

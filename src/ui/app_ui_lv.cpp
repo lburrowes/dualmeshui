@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 
 #include <lvgl.h>
 
@@ -40,6 +41,11 @@ constexpr int kKRows = 4, kKRowH = 34;  // visible channel rows
 constexpr int kSRows = 6, kSRowH = 18;  // visible rows in Settings (14 px font; 6 below the taller header)
 constexpr int kPTitleH = 0;              // the subscreen's title is in the header now
 constexpr int kQuickH = 32;              // the chat's quick replies
+// The main screens (12 Dec 2026): thin status bar on top, bottom bar; the content between them.
+constexpr int kStatH = AppUi::kStatH, kNavH = AppUi::kNavH, kMainH = 240 - kStatH - kNavH;
+constexpr int kNavW = 320 / AppUi::kNavItems;
+constexpr int kChRowH = 44;              // Chats rows
+constexpr uint32_t kColNavOn = 0x1B2330; // the bottom bar's current item
 
 // Touch-first colors (24 bit): the networks have one color each everywhere (tags, Home).
 constexpr uint32_t kColMc = 0x6AA8FF;    // MeshCore: blue
@@ -136,17 +142,38 @@ struct AppUi::LvChat {
   lv_obj_t* qrow = nullptr;
   lv_obj_t* qbtn[AppUi::kQuick] = {};
   lv_obj_t* sendbtn = nullptr;
-  // Home: its own LVGL screen (status line + 3 x 2 tiles).
-  lv_obj_t* hscr = nullptr;
-  lv_obj_t* hs_time = nullptr;
-  lv_obj_t* hs_mc = nullptr;
-  lv_obj_t* hs_mt = nullptr;
-  lv_obj_t* hs_bat = nullptr;
-  lv_obj_t* htile[AppUi::kHomeTiles] = {};
-  lv_obj_t* hicon[AppUi::kHomeTiles] = {};
-  lv_obj_t* hkey[AppUi::kHomeTiles] = {};
-  lv_obj_t* hlab[AppUi::kHomeTiles] = {};
-  lv_obj_t* hsub[AppUi::kHomeTiles] = {};
+  // The thin status bar of the main screens (12 Dec 2026): title | MC MT GPS battery time.
+  lv_obj_t* stat = nullptr;
+  lv_obj_t* st_title = nullptr;
+  lv_obj_t* st_mc = nullptr;
+  lv_obj_t* st_mt = nullptr;
+  lv_obj_t* st_gps = nullptr;
+  lv_obj_t* st_bat = nullptr;
+  lv_obj_t* st_time = nullptr;
+  // The bottom bar: Chats, Contacts, Home, Map, Settings (icon over name, an unread badge).
+  lv_obj_t* nav = nullptr;
+  lv_obj_t* ncell[AppUi::kNavItems] = {};
+  lv_obj_t* nicon[AppUi::kNavItems] = {};
+  lv_obj_t* nlab[AppUi::kNavItems] = {};
+  lv_obj_t* nbadge[AppUi::kNavItems] = {};
+  // The Chats list: 4 visible rows of 44 px (reused on scroll); the row after the last chat =
+  // "Manage channels".
+  static constexpr int kChRows = 4;
+  lv_obj_t* chx = nullptr;
+  lv_obj_t* chrow[kChRows] = {};
+  lv_obj_t* chav[kChRows] = {};
+  lv_obj_t* chname[kChRows] = {};
+  lv_obj_t* chtag[kChRows] = {};
+  lv_obj_t* chtime[kChRows] = {};
+  lv_obj_t* chprev[kChRows] = {};
+  lv_obj_t* chbadge[kChRows] = {};
+  int chtop = 0;
+  // Home's dashboard: 0 MeshCore, 1 Meshtastic, 2 newest message, 3 GPS, 4 SOS.
+  lv_obj_t* hm = nullptr;
+  lv_obj_t* hcard[AppUi::kHomeTiles] = {};
+  lv_obj_t* hl1[AppUi::kHomeTiles] = {};   // the card's title
+  lv_obj_t* hl2[AppUi::kHomeTiles] = {};   // its line
+  lv_obj_t* hpill[AppUi::kHomeTiles] = {}; // ON/OFF (network cards), the time (newest)
   lv_obj_t* title = nullptr;
   lv_obj_t* list = nullptr;
   lv_obj_t* varbar = nullptr;
@@ -249,6 +276,7 @@ struct AppUi::LvChat {
   lv_obj_t* mattr = nullptr;   // "Kortdata © OpenStreetMap"
   lv_obj_t* mbtn[4] = {};      // touch buttons: zoom in, zoom out, center on GPS, menu
   static constexpr int kLocs = 16;  // bubbles with a location (tap = show/save)
+  lv_obj_t* advbtn = nullptr;  // "Send advert" under a MeshCore DM without a receipt
   lv_obj_t* locobj[kLocs] = {};
   double loclat[kLocs] = {}, loclon[kLocs] = {};
   int nlocs = 0;
@@ -306,6 +334,38 @@ void AppUi::lvBuildChat() {
   c->hinfo = lv_label_create(c->tabs);
   lv_obj_set_style_text_font(c->hinfo, &dm_font_14, 0);
   lv_obj_set_style_text_color(c->hinfo, lv_color_hex(kColMuted), 0);
+
+  // The thin status bar (main screens): the screen's name (or a short note) | MC MT GPS battery time.
+  c->stat = lv_obj_create(c->scr);
+  noStyle(c->stat);
+  lv_obj_set_size(c->stat, kW, kStatH);
+  lv_obj_set_style_bg_color(c->stat, lv_color_hex(0x0E1116), 0);
+  lv_obj_set_style_bg_opa(c->stat, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_side(c->stat, LV_BORDER_SIDE_BOTTOM, 0);
+  lv_obj_set_style_border_color(c->stat, lv_color_hex(0x222834), 0);
+  lv_obj_set_style_border_width(c->stat, 1, 0);
+  lv_obj_set_style_pad_left(c->stat, 9, 0);
+  lv_obj_set_style_pad_right(c->stat, 7, 0);
+  lv_obj_set_style_pad_column(c->stat, 7, 0);
+  lv_obj_set_flex_flow(c->stat, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(c->stat, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  c->st_title = lv_label_create(c->stat);
+  lv_obj_set_flex_grow(c->st_title, 1);
+  lv_obj_set_style_text_font(c->st_title, &dm_font_14, 0);
+  lv_obj_set_style_text_color(c->st_title, lv_color_white(), 0);
+  lv_label_set_long_mode(c->st_title, LV_LABEL_LONG_DOT);
+  for (lv_obj_t** l : {&c->st_mc, &c->st_mt, &c->st_gps, &c->st_bat, &c->st_time}) {
+    *l = lv_label_create(c->stat);
+    lv_obj_set_style_text_font(*l, &dm_font_12, 0);
+    lv_obj_set_style_text_color(*l, lv_color_white(), 0);
+  }
+  lv_obj_set_style_text_font(c->st_gps, &dm_font_14, 0);  // the symbols (montserrat fallback)
+  lv_obj_set_style_text_font(c->st_bat, &dm_font_14, 0);
+  lv_obj_set_style_text_font(c->st_time, &dm_font_14, 0);
+  lv_label_set_text(c->st_mc, "MC");
+  lv_label_set_text(c->st_mt, "MT");
+  lv_label_set_text(c->st_gps, LV_SYMBOL_GPS);
+  lv_obj_add_flag(c->stat, LV_OBJ_FLAG_HIDDEN);
 
   // The conversation's name (or a short message such as "sent").
   c->title = lv_label_create(c->scr);
@@ -751,18 +811,18 @@ void AppUi::lvBuildChat() {
     for (int i = 0; i < 4; ++i) {
       lv_obj_t* b = lv_label_create(c->mp);
       lv_obj_add_flag(b, LV_OBJ_FLAG_IGNORE_LAYOUT);
-      // 44 px buttons (touch-first layout 11 Dec 2026; before 36 px), 48 px apart.
-      lv_obj_set_size(b, 44, 44);
+      // 40 px buttons, 44 px apart (four fit the 178 px between the status bar and the bottom bar).
+      lv_obj_set_size(b, 40, 40);
       lv_obj_set_style_text_font(b, &dm_font_20, 0);
       lv_obj_set_style_text_color(b, lv_color_white(), 0);
       lv_obj_set_style_text_align(b, LV_TEXT_ALIGN_CENTER, 0);
-      lv_obj_set_style_pad_top(b, 11, 0);
+      lv_obj_set_style_pad_top(b, 9, 0);
       lv_obj_set_style_bg_color(b, lv_color_hex(kColTile), 0);
       lv_obj_set_style_bg_opa(b, LV_OPA_80, 0);
       lv_obj_set_style_border_color(b, lv_color_hex(kColLine), 0);
       lv_obj_set_style_border_width(b, 1, 0);
       lv_obj_set_style_radius(b, 10, 0);
-      lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -6, 4 + i * 48);
+      lv_obj_align(b, LV_ALIGN_TOP_RIGHT, -6, 4 + i * 44);
       lv_label_set_text(b, kBtn[i]);
       c->mbtn[i] = b;
     }
@@ -770,7 +830,7 @@ void AppUi::lvBuildChat() {
     // a gap of 5 px around the center; the center = the coordinates in the info line.
     {
       constexpr int kLen = 12, kGap = 2;
-      const int cx = kW / 2, cy = (240 - kTabH) / 2;
+      const int cx = kW / 2, cy = kMainH / 2;  // the map is always a main screen
       const int xs[4] = {cx - kGap - kLen, cx + kGap + 1, cx, cx};
       const int ys[4] = {cy, cy, cy - kGap - kLen, cy + kGap + 1};
       for (int i = 0; i < 4; ++i) {
@@ -838,6 +898,137 @@ void AppUi::lvBuildChat() {
   }
   lv_obj_add_flag(c->emo, LV_OBJ_FLAG_HIDDEN);
 
+  // Chats (12 Dec 2026): channels and DMs with the last message, newest first.
+  c->chx = lv_obj_create(c->scr);
+  noStyle(c->chx);
+  lv_obj_set_width(c->chx, kW);
+  lv_obj_set_flex_grow(c->chx, 1);
+  lv_obj_set_style_bg_color(c->chx, lv_color_black(), 0);
+  lv_obj_set_flex_flow(c->chx, LV_FLEX_FLOW_COLUMN);
+  for (int r = 0; r < LvChat::kChRows; ++r) {
+    lv_obj_t* row = lv_obj_create(c->chx);
+    noStyle(row);
+    lv_obj_set_size(row, kW, kChRowH);
+    lv_obj_set_style_pad_hor(row, 8, 0);
+    lv_obj_set_style_pad_column(row, 7, 0);
+    lv_obj_set_style_bg_color(row, c565(color::Select), 0);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_color(row, lv_color_hex(0x222834), 0);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* av = lv_label_create(row);
+    lv_obj_set_size(av, 30, 30);
+    lv_obj_set_style_bg_opa(av, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_font(av, &dm_font_14, 0);
+    lv_obj_set_style_text_align(av, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_pad_top(av, 7, 0);
+    lv_obj_t* col = lv_obj_create(row);
+    noStyle(col);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+    lv_obj_set_height(col, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(col, 1);
+    lv_obj_set_style_pad_row(col, 1, 0);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    for (int line = 0; line < 2; ++line) {
+      lv_obj_t* ln = lv_obj_create(col);
+      noStyle(ln);
+      lv_obj_set_style_bg_opa(ln, LV_OPA_TRANSP, 0);
+      lv_obj_set_size(ln, LV_PCT(100), LV_SIZE_CONTENT);
+      lv_obj_set_style_pad_column(ln, 5, 0);
+      lv_obj_set_flex_flow(ln, LV_FLEX_FLOW_ROW);
+      lv_obj_set_flex_align(ln, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+      if (line == 0) {
+        c->chname[r] = lv_label_create(ln);
+        lv_obj_set_style_text_font(c->chname[r], &dm_font_16, 0);
+        lv_obj_set_style_text_color(c->chname[r], lv_color_white(), 0);
+        lv_obj_set_style_max_width(c->chname[r], 175, 0);
+        lv_label_set_long_mode(c->chname[r], LV_LABEL_LONG_DOT);
+        c->chtag[r] = lv_label_create(ln);
+        lv_obj_t* sp = lv_obj_create(ln);  // pushes the time to the right
+        noStyle(sp);
+        lv_obj_set_style_bg_opa(sp, LV_OPA_TRANSP, 0);
+        lv_obj_set_size(sp, 1, 1);
+        lv_obj_set_flex_grow(sp, 1);
+        c->chtime[r] = lv_label_create(ln);
+        lv_obj_set_style_text_font(c->chtime[r], &dm_font_12, 0);
+        lv_obj_set_style_text_color(c->chtime[r], lv_color_hex(kColMuted), 0);
+      } else {
+        c->chprev[r] = lv_label_create(ln);
+        lv_obj_set_flex_grow(c->chprev[r], 1);
+        lv_obj_set_style_text_font(c->chprev[r], &dm_font_12, 0);
+        lv_label_set_long_mode(c->chprev[r], LV_LABEL_LONG_DOT);
+        lv_obj_set_height(c->chprev[r], 15);
+        c->chbadge[r] = lv_label_create(ln);
+        pillStyle(c->chbadge[r], 0x000000, kColMt);
+        lv_obj_set_style_radius(c->chbadge[r], 8, 0);
+        lv_obj_set_style_pad_hor(c->chbadge[r], 5, 0);
+        lv_obj_set_style_text_font(c->chbadge[r], &dm_font_12, 0);
+      }
+    }
+    c->chav[r] = av;
+    c->chrow[r] = row;
+  }
+  lv_obj_add_flag(c->chx, LV_OBJ_FLAG_HIDDEN);
+
+  // Home's dashboard (12 Dec 2026): the two networks, the newest message, GPS and SOS.
+  c->hm = lv_obj_create(c->scr);
+  noStyle(c->hm);
+  lv_obj_set_width(c->hm, kW);
+  lv_obj_set_flex_grow(c->hm, 1);
+  lv_obj_set_style_bg_color(c->hm, lv_color_black(), 0);
+  {
+    // x, y, w, h of each card inside the 178 px between the bars.
+    static const int16_t kCard[AppUi::kHomeTiles][4] = {
+        {6, 5, 151, 52}, {163, 5, 151, 52}, {6, 62, 308, 48}, {6, 115, 213, 58}, {224, 115, 90, 58}};
+    for (int i = 0; i < kHomeTiles; ++i) {
+      lv_obj_t* t = lv_obj_create(c->hm);
+      noStyle(t);
+      lv_obj_add_flag(t, LV_OBJ_FLAG_IGNORE_LAYOUT);
+      lv_obj_set_pos(t, kCard[i][0], kCard[i][1]);
+      lv_obj_set_size(t, kCard[i][2], kCard[i][3]);
+      lv_obj_set_style_radius(t, 9, 0);
+      lv_obj_set_style_bg_color(t, lv_color_hex(i == 4 ? 0x2A1416 : kColTile), 0);
+      lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+      lv_obj_set_style_border_width(t, 1, 0);
+      lv_obj_set_style_border_color(t, lv_color_hex(i == 4 ? 0x7A2E34 : kColLine), 0);
+      lv_obj_set_style_pad_hor(t, 8, 0);
+      lv_obj_set_style_pad_ver(t, 5, 0);
+      lv_obj_t* l1 = lv_label_create(t);
+      lv_obj_set_style_text_font(l1, i == 4 ? &dm_font_20 : i == 2 ? &dm_font_12 : &dm_font_16, 0);
+      lv_obj_set_size(l1, i == 4 ? kCard[i][2] - 16 : kCard[i][2] - 60, i == 4 ? 24 : i == 2 ? 15 : 20);
+      lv_label_set_long_mode(l1, LV_LABEL_LONG_DOT);
+      lv_obj_t* l2 = lv_label_create(t);
+      lv_obj_set_size(l2, kCard[i][2] - 16, i == 2 ? 18 : 15);  // one line (LONG_DOT needs a height)
+      lv_obj_set_style_text_font(l2, i == 2 ? &dm_font_14 : &dm_font_12, 0);
+      lv_obj_set_style_text_color(l2, lv_color_hex(kColMuted), 0);
+      lv_label_set_long_mode(l2, LV_LABEL_LONG_DOT);
+      lv_obj_align(l2, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+      if (i == 4) {  // SOS: centered
+        lv_obj_set_style_text_align(l1, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_align(l2, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_set_style_text_color(l1, lv_color_hex(0xFFB4B4), 0);
+      }
+      lv_obj_t* pl = lv_label_create(t);
+      lv_obj_align(pl, LV_ALIGN_TOP_RIGHT, 0, 0);
+      lv_obj_set_style_text_font(pl, &dm_font_12, 0);
+      if (i < 2) {
+        pillStyle(pl, 0x0E1116, 0x3DD68C);
+        lv_obj_set_style_radius(pl, 4, 0);
+        lv_obj_set_style_pad_hor(pl, 4, 0);
+      } else {
+        lv_obj_set_style_text_color(pl, lv_color_hex(kColMuted), 0);
+      }
+      if (i >= 3) lv_obj_add_flag(pl, LV_OBJ_FLAG_HIDDEN);
+      c->hcard[i] = t;
+      c->hl1[i] = l1;
+      c->hl2[i] = l2;
+      c->hpill[i] = pl;
+    }
+  }
+  lv_obj_add_flag(c->hm, LV_OBJ_FLAG_HIDDEN);
+
   // Quick replies (only in Chat with an empty field): tap = send at once.
   c->qrow = lv_obj_create(c->scr);
   noStyle(c->qrow);
@@ -847,6 +1038,10 @@ void AppUi::lvBuildChat() {
   lv_obj_set_style_pad_column(c->qrow, 6, 0);
   lv_obj_set_flex_flow(c->qrow, LV_FLEX_FLOW_ROW);
   lv_obj_set_flex_align(c->qrow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  // Up to 6 replies are wider than the screen: the row scrolls sideways with the finger (quick_scroll_).
+  lv_obj_add_flag(c->qrow, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scroll_dir(c->qrow, LV_DIR_HOR);
+  lv_obj_set_scrollbar_mode(c->qrow, LV_SCROLLBAR_MODE_OFF);
   for (int i = 0; i < AppUi::kQuick; ++i) {
     lv_obj_t* l = lv_label_create(c->qrow);
     pillStyle(l, 0xE8ECF2, kColTile);
@@ -893,6 +1088,51 @@ void AppUi::lvBuildChat() {
   lv_obj_set_style_bg_opa(c->sendbtn, LV_OPA_COVER, 0);
   setText(c->sendbtn, "Send");
   lv_obj_add_flag(c->sendbtn, LV_OBJ_FLAG_HIDDEN);
+
+  // The bottom bar (main screens): five equal cells, icon over name; the current one is lit.
+  c->nav = lv_obj_create(c->scr);
+  noStyle(c->nav);
+  lv_obj_set_size(c->nav, kW, kNavH);
+  lv_obj_set_style_bg_color(c->nav, lv_color_hex(kColHdr), 0);
+  lv_obj_set_style_bg_opa(c->nav, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_side(c->nav, LV_BORDER_SIDE_TOP, 0);
+  lv_obj_set_style_border_color(c->nav, lv_color_hex(kColLine), 0);
+  lv_obj_set_style_border_width(c->nav, 1, 0);
+  {
+    static const char* const kIcon[kNavItems] = {LV_SYMBOL_ENVELOPE, LV_SYMBOL_CALL, LV_SYMBOL_HOME,
+                                                 LV_SYMBOL_GPS, LV_SYMBOL_SETTINGS};
+    for (int i = 0; i < kNavItems; ++i) {
+      lv_obj_t* cell = lv_obj_create(c->nav);
+      noStyle(cell);
+      lv_obj_add_flag(cell, LV_OBJ_FLAG_IGNORE_LAYOUT);
+      lv_obj_set_pos(cell, i * kNavW, 0);
+      lv_obj_set_size(cell, kNavW, kNavH);
+      lv_obj_set_style_bg_color(cell, lv_color_hex(kColNavOn), 0);
+      lv_obj_set_style_bg_opa(cell, LV_OPA_TRANSP, 0);
+      lv_obj_set_style_border_side(cell, LV_BORDER_SIDE_TOP, 0);
+      lv_obj_set_style_border_color(cell, lv_color_hex(kColMc), 0);
+      lv_obj_set_style_border_width(cell, 0, 0);
+      lv_obj_t* ic = lv_label_create(cell);
+      lv_obj_set_style_text_font(ic, &dm_font_16, 0);
+      lv_label_set_text(ic, kIcon[i]);
+      lv_obj_align(ic, LV_ALIGN_TOP_MID, 0, 4);
+      lv_obj_t* lb = lv_label_create(cell);
+      lv_obj_set_style_text_font(lb, &dm_font_12, 0);
+      lv_obj_align(lb, LV_ALIGN_BOTTOM_MID, 0, -2);
+      lv_obj_t* bd = lv_label_create(cell);
+      pillStyle(bd, 0x000000, kColMt);
+      lv_obj_set_style_text_font(bd, &dm_font_12, 0);
+      lv_obj_set_style_radius(bd, 7, 0);
+      lv_obj_set_style_pad_hor(bd, 4, 0);
+      lv_obj_align(bd, LV_ALIGN_TOP_MID, 17, 1);
+      lv_obj_add_flag(bd, LV_OBJ_FLAG_HIDDEN);
+      c->ncell[i] = cell;
+      c->nicon[i] = ic;
+      c->nlab[i] = lb;
+      c->nbadge[i] = bd;
+    }
+  }
+  lv_obj_add_flag(c->nav, LV_OBJ_FLAG_HIDDEN);
 
   // The gear menu: a box in the middle of the screen over the chat (floats outside the layout).
   c->menu = lv_obj_create(c->scr);
@@ -1069,6 +1309,7 @@ void AppUi::lvRebuildMsgs() {
   LvChat* c = lvc_;
   lv_obj_clean(c->list);
   std::memset(c->gear, 0, sizeof(c->gear));  // the old gears are deleted with the list
+  c->advbtn = nullptr;
   const uint32_t now_ts = node_ ? node_->nowTs() : 0;
   const int count = int(store_ ? store_->viewSize() : 0);
   const uint32_t cutoff = store_ ? store_->cutoffFor(store_->openId(), now_ts) : 0;
@@ -1288,6 +1529,49 @@ void AppUi::lvRebuildMsgs() {
       lv_label_set_text(g, LV_SYMBOL_SETTINGS);
       c->gear[uid] = g;
     }
+  }  // A MeshCore DM whose newest one got no receipt: the usual reason is that the other node does not
+  // have us as a contact (or has an old key), so it cannot decrypt the DM and stays silent (wish
+  // 12 Dec 2026). A hint and a one-tap flood advert.
+  if (std::strncmp(store_->openId(), "mcd_", 4) == 0) {
+    int last_out = -1;
+    for (int mi = count - 1; mi >= oldest && last_out < 0; --mi)
+      if (store_->viewAt(size_t(mi)).kind == Msg::DirectOut) last_out = mi;
+    if (last_out >= 0 && store_->viewAt(size_t(last_out)).status == Msg::Failed) {
+      const char* who = store_->openTitle();
+      if (std::strncmp(who, "DM ", 3) == 0) who += 3;
+      lv_obj_t* box = lv_obj_create(c->list);
+      noStyle(box);
+      lv_obj_set_size(box, LV_PCT(100), LV_SIZE_CONTENT);
+      lv_obj_set_style_bg_color(box, lv_color_hex(0x2A1F10), 0);
+      lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+      lv_obj_set_style_border_color(box, lv_color_hex(0x5A4520), 0);
+      lv_obj_set_style_border_width(box, 1, 0);
+      lv_obj_set_style_radius(box, 8, 0);
+      lv_obj_set_style_pad_all(box, 6, 0);
+      lv_obj_set_style_pad_row(box, 5, 0);
+      lv_obj_set_flex_flow(box, LV_FLEX_FLOW_COLUMN);
+      lv_obj_t* t = lv_label_create(box);
+      lv_obj_set_width(t, LV_PCT(100));
+      lv_obj_set_style_text_font(t, &dm_font_12, 0);
+      lv_obj_set_style_text_color(t, lv_color_hex(0xF2D29B), 0);
+      lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+      char f[160], hint[200];
+      snprintf(hint, sizeof(hint),
+               i18n::tr("No receipt. Does %s have you as a contact? Their node can only read your DM "
+                        "with your current key. Send an advert, then try again.", f, sizeof(f)),
+               who);
+      lv_label_set_text(t, hint);
+      lv_obj_t* b = lv_label_create(box);
+      lv_obj_set_style_text_font(b, &dm_font_14, 0);
+      lv_obj_set_style_text_color(b, lv_color_black(), 0);
+      lv_obj_set_style_bg_color(b, lv_color_hex(kColMt), 0);
+      lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+      lv_obj_set_style_radius(b, 8, 0);
+      lv_obj_set_style_pad_hor(b, 14, 0);
+      lv_obj_set_style_pad_ver(b, 6, 0);
+      setText(b, "Send advert");
+      c->advbtn = b;
+    }
   }
 }
 
@@ -1309,7 +1593,10 @@ void AppUi::lvDrawChat(bool force) {
   const bool pnl = lv_panel_;  // subscreen/Status/SOS replaces the lists and the input
   const bool sets = !pnl && scr_ == ScrSettings && menu_;
   const bool mapv = !pnl && scr_ == ScrMap;
-  const bool chat = !pnl && !contacts && !chans && !sets && !mapv;
+  const bool home = !pnl && scr_ == ScrHome;
+  const bool chatsv = !pnl && scr_ == ScrChats;
+  const bool chat = !pnl && !contacts && !chans && !sets && !mapv && !home && !chatsv;
+  const bool top = topLevel();  // a main screen: status bar + bottom bar instead of the header
   // Settings: the page's data model (in PSRAM: it holds every setting of a group).
   static SettingsUi::TView* tv = nullptr;
   if (sets && !tv) tv = static_cast<SettingsUi::TView*>(heap_caps_malloc(sizeof(SettingsUi::TView), MALLOC_CAP_SPIRAM));
@@ -1318,7 +1605,9 @@ void AppUi::lvDrawChat(bool force) {
   // The header. A subscreen with a large QR code (the bug report) needs the whole height: no header.
   const Panel* pp = (sos_confirm_ || upd_notice_) ? nullptr : scr_ == ScrStatus ? &status_panel_ : panel_;
   const bool bigqr = pnl && pp && pp->qrText() && pp->qrSize() > 104;
-  show(c->tabs, !bigqr);
+  show(c->tabs, !bigqr && !top);
+  show(c->stat, top);
+  show(c->nav, top);
   lv_obj_set_style_bg_color(c->tabs, sos ? c565(color::Red) : lv_color_hex(kColHdr), 0);
   {
     char tn[64], t[96];
@@ -1335,9 +1624,7 @@ void AppUi::lvDrawChat(bool force) {
     } else if (sets && tv) {  // Settings: the page's title (the group, or the setting in the picker)
       snprintf(t, sizeof(t), "%s", i18n::tr(tv->title, tn, sizeof(tn)));
     } else {
-      static const char* const kNames[kTabs] = {"Channels", "Contacts", "Map", "Settings"};
-      const int ti = scr_ >= kFirstTab && scr_ <= ScrSettings ? scr_ - kFirstTab : 0;
-      name = i18n::tr(kNames[ti], tn, sizeof(tn));
+      name = i18n::tr(chans ? "Channels" : contacts ? "Contacts" : mapv ? "Map" : "Settings", tn, sizeof(tn));
       if (contacts && contactRows() > 0) snprintf(t, sizeof(t), "%s  %d", name, contactRows());
       else snprintf(t, sizeof(t), "%s", name);
     }
@@ -1374,18 +1661,21 @@ void AppUi::lvDrawChat(bool force) {
 
   // The content: channels, contacts or messages.
   show(c->list, chat);
+  show(c->chx, chatsv);
+  show(c->hm, home);
   show(c->clist, !pnl && contacts);
   show(c->klist, !pnl && chans);
   show(c->kdetail, !pnl && chans);
   show(c->sp, false);  // the old list (kept for its trackball code paths; the touch page replaces it)
   show(c->sx, sets && tv);
   if (!(sets && tv)) show(c->sbar, false);
+  lv_obj_align(c->sbar, LV_ALIGN_BOTTOM_MID, 0, top ? -kNavH : 0);  // above the bottom bar
   show(c->pp, pnl);
   show(c->mp, mapv);
-  show(c->title, !sets && !pnl && !mapv && (chans || note_[0]));
+  show(c->title, !sets && !pnl && !mapv && !top && (chans || note_[0]));  // main screens: in the status bar
   // The input row: not in Contacts (a tap opens the chat) or in Channels unless a name/key is typed
   // (its keyboard help would take two rows from the list).
-  show(c->inrow, !sets && !pnl && !mapv && (!contacts || typing_) && (!chans || kv.input));
+  show(c->inrow, !sets && !pnl && !mapv && !home && !chatsv && (!contacts || typing_) && (!chans || kv.input));
   // Quick replies: the chat with an empty field (and no emoji picker or special characters open).
   const bool quick = chat && !typing_ && !in_len_ && !emo_open_ && !overlayOn() && tgt_ != TgtNone;
   show(c->qrow, quick);
@@ -1398,11 +1688,19 @@ void AppUi::lvDrawChat(bool force) {
       if (i == kQuick - 1) setRaw(c->qbtn[i], LV_SYMBOL_GPS);  // the own position (the text is sent)
       else setRaw(c->qbtn[i], q);
     }
+    lv_obj_update_layout(c->qrow);
+    const int maxs = int(lv_obj_get_scroll_right(c->qrow)) + int(lv_obj_get_scroll_x(c->qrow));
+    if (quick_scroll_ > maxs) quick_scroll_ = maxs;
+    if (quick_scroll_ < 0) quick_scroll_ = 0;
+    lv_obj_scroll_to_x(c->qrow, quick_scroll_, LV_ANIM_OFF);
   }
   show(c->sendbtn, chat);
   lv_obj_set_style_bg_color(c->sendbtn, in_len_ ? lv_color_hex(kColMt) : lv_color_hex(kColTile), 0);
   lv_obj_set_style_text_color(c->sendbtn, in_len_ ? lv_color_black() : lv_color_hex(kColMuted), 0);
+  if (top) lvDrawNav();
   if (pnl) lvDrawPanel();
+  else if (home) lvDrawHome();
+  else if (chatsv) lvDrawChats();
   else if (mapv) lvDrawMap();
   else if (contacts) lvDrawContacts();
   else if (chans) lvDrawChannels(kv);
@@ -2063,7 +2361,7 @@ int AppUi::lvPanelTop() const {
 // The map: the tiles around the center (up to 3 x 2), then markers and the text lines.
 void AppUi::lvDrawMap() {
   LvChat* c = lvc_;
-  const int W = kW, H = 240 - kTabH;
+  const int W = kW, H = kMainH;
   const bool have = map_ && map_->hasMaps();
   if (have) lv_obj_add_flag(c->mempty, LV_OBJ_FLAG_HIDDEN);
   else lv_obj_clear_flag(c->mempty, LV_OBJ_FLAG_HIDDEN);
@@ -2358,10 +2656,16 @@ void AppUi::lvDrawBottom() {
 bool AppUi::lvTap(int x, int y) {
   LvChat* c = lvc_;
   if (!c) return false;
-  if (scr_ == ScrHome && !lv_panel_) return lvHomeTap(x, y);
-  const int hdr = lv_obj_has_flag(c->tabs, LV_OBJ_FLAG_HIDDEN) ? 0 : kTabH;
+  const bool top = !lv_obj_has_flag(c->nav, LV_OBJ_FLAG_HIDDEN);  // a main screen (as drawn)
+  if (top && y >= kH - kNavH) {  // the bottom bar
+    navGo(x / kNavW);
+    return true;
+  }
+  if (top && y < kStatH) return true;  // the status bar (no buttons)
+  if (top && (scr_ == ScrHome || scr_ == ScrChats) && !lv_panel_) return lvHomeTap(x, y);
+  const int hdr = top ? kStatH : lv_obj_has_flag(c->tabs, LV_OBJ_FLAG_HIDDEN) ? 0 : kTabH;
   if (menu_open_ && y >= hdr) return lvMenuTap(x, y);  // the gear menu catches taps below the header
-  if (y < hdr) {  // the header: the back button, or the title (in the chat: the gear menu)
+  if (!top && y < hdr) {  // the header: the back button, or the title (in the chat: the gear menu)
     tab_focus_ = false;
     if (x < kBackW + 8 || menu_open_) headerBack();
     else if (scr_ == ScrChat && gearAllowed() && !lv_panel_) openTitleMenu();
@@ -2421,6 +2725,16 @@ bool AppUi::lvTap(int x, int y) {
             break;
           }
         }
+        dirty_ = true;
+        return true;
+      }
+    }
+    if (c->advbtn) {  // "Send advert" under a DM without a receipt (finger margin around the button)
+      lv_obj_get_coords(c->advbtn, &a);
+      if (x >= a.x1 - 8 && x <= a.x2 + 8 && y >= a.y1 - 8 && y <= a.y2 + 8) {
+        const char* r = menu_ ? menu_->runAction(">advert_flood") : nullptr;
+        snprintf(note_, sizeof(note_), "%s", r && *r ? r : "Advert could not be sent");
+        note_ms_ = millis();
         dirty_ = true;
         return true;
       }
@@ -2532,198 +2846,333 @@ bool AppUi::lvTap(int x, int y) {
   return true;
 }
 
-// ------------------------------------------------------------------ Home (touch-first, 11 Dec 2026)
-// The start screen: a status line (time, the two networks, battery) and six large tiles in a 3 x 2 grid.
-// Each tile: a colored icon, its key (C N M R S), the name and one line of status. Tap = open; the
-// trackball moves the frame and click opens; the keys open directly (handleKey).
+// ------------------------------------------------------------------ main screens (12 Dec 2026)
+// Home, Chats, Contacts, Map and the Settings home share a thin status bar on top and the bottom bar.
 namespace {
-constexpr int kHomeTop = 26, kTileW = 100, kTileH = 102, kTileGap = 6, kTileX0 = 4;
-struct HomeTileDef {
-  const char* name;
-  const char* icon;
-  const char* key;
-  uint32_t color;
-};
-const HomeTileDef kHomeDefs[AppUi::kHomeTiles] = {
-    {"Channels", LV_SYMBOL_ENVELOPE, "C", kColMc},   {"Contacts", LV_SYMBOL_CALL, "N", 0x3DD68C},
-    {"Map", LV_SYMBOL_GPS, "M", 0x2DD4BF},           {"Radio", LV_SYMBOL_WIFI, "R", kColMt},
-    {"SOS", LV_SYMBOL_WARNING, "", 0xFF5C5C},        {"Settings", LV_SYMBOL_SETTINGS, "S", kColMuted},
-};
-}  // namespace
-
-void AppUi::lvBuildHome() {
-  LvChat* c = lvc_;
-  c->hscr = lv_obj_create(nullptr);
-  noStyle(c->hscr);
-  lv_obj_set_style_bg_color(c->hscr, lv_color_black(), 0);
-  // The status line.
-  lv_obj_t* st = lv_obj_create(c->hscr);
-  noStyle(st);
-  lv_obj_set_size(st, kW, kHomeTop - 2);
-  lv_obj_set_style_bg_opa(st, LV_OPA_TRANSP, 0);
-  lv_obj_set_style_pad_hor(st, 8, 0);
-  lv_obj_set_style_pad_column(st, 10, 0);
-  lv_obj_set_flex_flow(st, LV_FLEX_FLOW_ROW);
-  lv_obj_set_flex_align(st, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  c->hs_time = lv_label_create(st);
-  lv_obj_set_flex_grow(c->hs_time, 1);
-  lv_obj_set_style_text_font(c->hs_time, &dm_font_14, 0);
-  lv_obj_set_style_text_color(c->hs_time, lv_color_white(), 0);
-  for (lv_obj_t** l : {&c->hs_mc, &c->hs_mt, &c->hs_bat}) {
-    *l = lv_label_create(st);
-    lv_obj_set_style_text_font(*l, &dm_font_14, 0);
+// "14:07" today, "Mon" this week, otherwise "12 Dec".
+void shortWhen(uint32_t ts, char* out, size_t n) {
+  out[0] = 0;
+  if (!ts || !wallclock::valid()) return;
+  const uint32_t now = wallclock::now();
+  if (ts + 86400u * 6 < now || ts > now + 3600) {
+    static const char* const kMon[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const time_t t = ts;
+    struct tm tm;
+    localtime_r(&t, &tm);
+    snprintf(out, n, "%d %s", tm.tm_mday, kMon[tm.tm_mon]);
+    return;
   }
-  lv_label_set_text(c->hs_mc, "MC");
-  lv_label_set_text(c->hs_mt, "MT");
-  // The tiles.
-  for (int i = 0; i < kHomeTiles; ++i) {
-    const HomeTileDef& d = kHomeDefs[i];
-    lv_obj_t* t = lv_obj_create(c->hscr);
-    noStyle(t);
-    lv_obj_set_size(t, kTileW, kTileH);
-    lv_obj_set_pos(t, kTileX0 + (i % 3) * (kTileW + kTileGap), kHomeTop + (i / 3) * (kTileH + kTileGap));
-    lv_obj_set_style_radius(t, 12, 0);
-    lv_obj_set_style_bg_color(t, lv_color_hex(i == 4 ? 0x2A1416 : kColTile), 0);
-    lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(t, 2, 0);
-    lv_obj_set_style_border_color(t, lv_color_hex(i == 4 ? 0x5C2328 : kColLine), 0);
-    lv_obj_set_style_pad_all(t, 8, 0);
-    lv_obj_t* ic = lv_label_create(t);
-    lv_obj_set_size(ic, 30, 30);
-    lv_obj_set_style_radius(ic, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(ic, lv_color_hex(d.color), 0);
-    lv_obj_set_style_bg_opa(ic, LV_OPA_COVER, 0);
-    lv_obj_set_style_text_color(ic, lv_color_black(), 0);
-    lv_obj_set_style_text_align(ic, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(ic, 7, 0);
-    lv_label_set_text(ic, d.icon);
-    lv_obj_t* k = lv_label_create(t);
-    lv_obj_set_size(k, 20, 20);
-    lv_obj_align(k, LV_ALIGN_TOP_RIGHT, 0, 0);
-    lv_obj_set_style_radius(k, 5, 0);
-    lv_obj_set_style_border_width(k, 1, 0);
-    lv_obj_set_style_border_color(k, lv_color_hex(0x3A4354), 0);
-    lv_obj_set_style_text_font(k, &dm_font_12, 0);
-    lv_obj_set_style_text_color(k, lv_color_hex(0xC7CEDA), 0);
-    lv_obj_set_style_text_align(k, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_top(k, 2, 0);
-    lv_label_set_text(k, d.key);
-    if (!d.key[0]) lv_obj_add_flag(k, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_t* lab = lv_label_create(t);
-    lv_obj_set_size(lab, kTileW - 16, 20);
-    lv_obj_align(lab, LV_ALIGN_BOTTOM_LEFT, 0, -16);
-    lv_obj_set_style_text_font(lab, &dm_font_16, 0);
-    lv_obj_set_style_text_color(lab, i == 4 ? lv_color_hex(0xFFB4B4) : lv_color_white(), 0);
-    lv_label_set_long_mode(lab, LV_LABEL_LONG_DOT);
-    lv_obj_t* sub = lv_label_create(t);
-    lv_obj_set_size(sub, kTileW - 16, 15);
-    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-    lv_obj_set_style_text_font(sub, &dm_font_12, 0);
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-    c->htile[i] = t;
-    c->hicon[i] = ic;
-    c->hkey[i] = k;
-    c->hlab[i] = lab;
-    c->hsub[i] = sub;
+  const time_t t = ts, tn = now;
+  struct tm tm, tmn;
+  localtime_r(&t, &tm);
+  localtime_r(&tn, &tmn);
+  if (tm.tm_yday == tmn.tm_yday && tm.tm_year == tmn.tm_year) {
+    wallclock::formatHm(ts, out, n);
+  } else {
+    static const char* const kDay[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+    snprintf(out, n, "%s", kDay[tm.tm_wday]);
   }
 }
 
-void AppUi::lvDrawHome() {
-  if (!lvc_) lvBuildChat();
-  LvChat* c = lvc_;
-  if (!c->hscr) lvBuildHome();
-  if (lv_scr_act() != c->hscr) lv_scr_load(c->hscr);
-  if (millis() - last_contacts_ms_ > 5000) refreshContacts();
-  const bool sos = sos_active_ && sos_active_();
-
-  // The status line: time (or the name until the clock is known), networks on/off, battery.
-  char hm[8] = "";
-  if (wallclock::valid()) wallclock::formatHm(wallclock::now(), hm, sizeof(hm));
-  if (note_[0]) {  // a short message (e.g. "SOS cancelled") replaces the time for a moment
-    setText(c->hs_time, note_);
-    lv_obj_set_style_text_color(c->hs_time, c565(color::Yellow), 0);
-  } else {
-    setRaw(c->hs_time, hm[0] ? hm : "DualMesh");
-    lv_obj_set_style_text_color(c->hs_time, lv_color_white(), 0);
+// The row's last message as one line: "You: ..." for our own (a channel's "name: " is dropped).
+void chatPreview(const AppUi::ChatRow& r, char* out, size_t n) {
+  if (!r.text[0]) {
+    out[0] = 0;
+    return;
   }
+  const char* t = r.text;
+  if (r.out) {
+    const char* colon = (r.kind == 0 || r.kind == 1) ? std::strstr(t, ": ") : nullptr;
+    if (colon && colon - t < 24) t = colon + 2;
+    char you[16];
+    snprintf(out, n, "%s: %s", i18n::tr("You", you, sizeof(you)), t);
+  } else {
+    snprintf(out, n, "%s", t);
+  }
+}
+}  // namespace
+
+void AppUi::lvBuildHome() {}  // (Home is drawn on the main screen since 12 Dec 2026)
+
+// The status bar and the bottom bar.
+void AppUi::lvDrawNav() {
+  LvChat* c = lvc_;
+  const bool sos = sos_active_ && sos_active_();
+  // The status bar: the screen's name, or a note (yellow), or the trackball's bar layer (arrows).
+  char tn[48], t[80];
+  const char* name = scr_ == ScrHome       ? "DualMesh"
+                     : scr_ == ScrChats    ? i18n::tr("Chats", tn, sizeof(tn))
+                     : scr_ == ScrContacts ? i18n::tr("Contacts", tn, sizeof(tn))
+                     : scr_ == ScrMap      ? i18n::tr("Map", tn, sizeof(tn))
+                                           : i18n::tr("Settings", tn, sizeof(tn));
+  if (note_[0]) {
+    setText(c->st_title, note_);
+    lv_obj_set_style_text_color(c->st_title, c565(color::Yellow), 0);
+  } else {
+    if (tab_focus_) snprintf(t, sizeof(t), LV_SYMBOL_LEFT " %s " LV_SYMBOL_RIGHT, name);
+    else if (scr_ == ScrContacts && contactRows() > 0) snprintf(t, sizeof(t), "%s  %d", name, contactRows());
+    else snprintf(t, sizeof(t), "%s", name);
+    setRaw(c->st_title, t);
+    lv_obj_set_style_text_color(c->st_title, lv_color_white(), 0);
+  }
+  lv_obj_set_style_bg_color(c->stat, sos ? c565(color::Red) : lv_color_hex(0x0E1116), 0);
   const bool mc_on = chan_ ? chan_->mcOn() : node_ != nullptr;
   const bool mt_on = chan_ ? chan_->mtOn() : mt_ != nullptr;
-  lv_obj_set_style_text_color(c->hs_mc, lv_color_hex(mc_on ? kColMc : 0x4A5160), 0);
-  lv_obj_set_style_text_color(c->hs_mt, lv_color_hex(mt_on ? kColMt : 0x4A5160), 0);
-  const int bat = battery_fn_ ? battery_fn_() : -1;
-  if (bat < 0) {
-    lv_obj_add_flag(c->hs_bat, LV_OBJ_FLAG_HIDDEN);
-  } else {
-    lv_obj_clear_flag(c->hs_bat, LV_OBJ_FLAG_HIDDEN);
-    char b[16];
-    if (bat > 100) snprintf(b, sizeof(b), LV_SYMBOL_USB);
-    else snprintf(b, sizeof(b), "%d%%", bat);
-    setRaw(c->hs_bat, b);
-    lv_obj_set_style_text_color(c->hs_bat, bat <= 15 ? c565(color::Red) : lv_color_white(), 0);
-  }
-
-  // The tiles' status lines.
-  const unsigned long ch_un = store_ ? store_->unreadPrefix("mcc_") + store_->unreadPrefix("mtc_") : 0;
-  const unsigned long dm_un = store_ ? store_->unreadPrefix("mcd_") + store_->unreadPrefix("mtd_") : 0;
+  lv_obj_set_style_text_color(c->st_mc, lv_color_hex(mc_on ? kColMc : 0x4A5160), 0);
+  lv_obj_set_style_text_color(c->st_mt, lv_color_hex(mt_on ? kColMt : 0x4A5160), 0);
   bool fix = false;
   if (markers_) {
     MapMarker m[1];
     fix = markers_(m, 1) > 0 && m[0].kind == 0;
   }
-  for (int i = 0; i < kHomeTiles; ++i) {
-    char sub[40] = "";
-    uint32_t col = kColMuted;
-    switch (i) {
-      case 0:
-        if (ch_un) snprintf(sub, sizeof(sub), "%lu unread", ch_un), col = kColMt;
-        else snprintf(sub, sizeof(sub), "Up to date");
-        break;
-      case 1:
-        if (dm_un) snprintf(sub, sizeof(sub), "%lu unread", dm_un), col = kColMt;
-        else snprintf(sub, sizeof(sub), "%d heard", contactRows());
-        break;
-      case 2:
-        snprintf(sub, sizeof(sub), fix ? "GPS fix" : "No GPS fix");
-        if (fix) col = 0x3DD68C;
-        break;
-      case 3:
-        snprintf(sub, sizeof(sub), "%s", mc_on && mt_on ? "MC + MT" : mc_on ? "MeshCore" : mt_on ? "Meshtastic" : "Off");
-        break;
-      case 4:
-        snprintf(sub, sizeof(sub), sos ? "ACTIVE" : "Asks first");
-        col = sos ? 0xFFFFFF : 0xE59A9A;
-        break;
-      default:
-        snprintf(sub, sizeof(sub), "All options");
-        break;
+  lv_obj_set_style_text_color(c->st_gps, lv_color_hex(fix ? 0x3DD68C : 0x4A5160), 0);
+  const int bat = battery_fn_ ? battery_fn_() : -1;
+  if (bat < 0) {
+    lv_obj_add_flag(c->st_bat, LV_OBJ_FLAG_HIDDEN);
+  } else {
+    lv_obj_clear_flag(c->st_bat, LV_OBJ_FLAG_HIDDEN);
+    const char* sym = bat > 100 ? LV_SYMBOL_USB
+                      : bat >= 80 ? LV_SYMBOL_BATTERY_FULL
+                      : bat >= 55 ? LV_SYMBOL_BATTERY_3
+                      : bat >= 30 ? LV_SYMBOL_BATTERY_2
+                      : bat >= 10 ? LV_SYMBOL_BATTERY_1
+                                  : LV_SYMBOL_BATTERY_EMPTY;
+    setRaw(c->st_bat, sym);
+    lv_obj_set_style_text_color(c->st_bat, bat <= 15 ? c565(color::Red) : lv_color_hex(0xC7CEDA), 0);
+  }
+  char hm[8] = "";
+  if (wallclock::valid()) wallclock::formatHm(wallclock::now(), hm, sizeof(hm));
+  setRaw(c->st_time, hm);
+
+  // The bottom bar.
+  static const char* const kLab[kNavItems] = {"Chats", "Contacts", "Home", "Map", "Settings"};
+  const int cur = navItem();
+  const uint32_t un_all = store_ ? store_->totalUnread() : 0;
+  const uint32_t un_dm = store_ ? store_->unreadPrefix("mcd_") + store_->unreadPrefix("mtd_") : 0;
+  for (int i = 0; i < kNavItems; ++i) {
+    const bool on = i == cur;
+    lv_obj_set_style_bg_opa(c->ncell[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(c->ncell[i], on ? 2 : 0, 0);
+    lv_obj_set_style_border_color(c->ncell[i], lv_color_hex(on && tab_focus_ ? 0x00FFFF : kColMc), 0);
+    lv_obj_set_style_text_color(c->nicon[i], lv_color_hex(on ? kColMc : kColMuted), 0);
+    lv_obj_set_style_text_color(c->nlab[i], on ? lv_color_white() : lv_color_hex(kColMuted), 0);
+    setText(c->nlab[i], kLab[i]);
+    const uint32_t un = i == 0 ? un_all : i == 1 ? un_dm : 0;
+    if (un) {
+      char b[8];
+      snprintf(b, sizeof(b), "%lu", (unsigned long)(un > 99 ? 99 : un));
+      setRaw(c->nbadge[i], b);
+      lv_obj_clear_flag(c->nbadge[i], LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(c->nbadge[i], LV_OBJ_FLAG_HIDDEN);
     }
-    setText(c->hlab[i], kHomeDefs[i].name);
-    setText(c->hsub[i], sub);
-    lv_obj_set_style_text_color(c->hsub[i], lv_color_hex(col), 0);
-    // The trackball's frame (only while the trackball is used); an active SOS fills its tile red.
-    const bool sel = tb_nav_ && i == home_sel_;
-    const uint32_t border = sel ? 0x00FFFF : (i == 4 ? (sos ? 0xFF5C5C : 0x5C2328) : kColLine);
-    lv_obj_set_style_border_color(c->htile[i], lv_color_hex(border), 0);
-    lv_obj_set_style_border_width(c->htile[i], sel ? 3 : 2, 0);
-    if (i == 4) lv_obj_set_style_bg_color(c->htile[i], lv_color_hex(sos ? 0xB3261E : 0x2A1416), 0);
   }
 }
 
+// Home's dashboard.
+void AppUi::lvDrawHome() {
+  LvChat* c = lvc_;
+  const bool sos = sos_active_ && sos_active_();
+  const bool mc_on = chan_ ? chan_->mcOn() : node_ != nullptr;
+  const bool mt_on = chan_ ? chan_->mtOn() : mt_ != nullptr;
+  char a[80], b[96], tb[48];
+  uint32_t border2 = kColLine;  // the newest message's card: amber while there is unread
+  // The two networks: name, ON/OFF and how many nodes are known.
+  for (int i = 0; i < 2; ++i) {
+    const bool on = i == 0 ? mc_on : mt_on;
+    setRaw(c->hl1[i], i == 0 ? "MeshCore" : "Meshtastic");
+    lv_obj_set_style_text_color(c->hl1[i], lv_color_hex(i == 0 ? kColMc : kColMt), 0);
+    setText(c->hpill[i], on ? "ON" : "OFF");
+    lv_obj_set_style_bg_color(c->hpill[i], lv_color_hex(on ? 0x3DD68C : 0x4A5160), 0);
+    const int heard = i == 0 ? n_contacts_ : (mt_ ? mt_->count() : 0);
+    snprintf(a, sizeof(a), "%s", on ? i18n::tr("%d heard", tb, sizeof(tb)) : i18n::tr("Turned off", tb, sizeof(tb)));
+    snprintf(b, sizeof(b), a, heard);
+    setRaw(c->hl2[i], b);
+  }
+  // The newest message (unread first).
+  {
+    const int n = chatsCollect();
+    int best = -1;
+    uint32_t unread = 0;
+    for (int k = 0; k < n; ++k) {
+      unread += chats_[k].unread;
+      if (best < 0 && chats_[k].unread) best = k;
+    }
+    for (int k = 0; k < n && best < 0; ++k)
+      if (chats_[k].ts || chats_[k].text[0]) best = k;
+    if (unread) {
+      snprintf(a, sizeof(a), "%s", i18n::tr("NEWEST · %lu unread", tb, sizeof(tb)));
+      snprintf(b, sizeof(b), a, (unsigned long)unread);
+    } else {
+      snprintf(b, sizeof(b), "%s", i18n::tr("NEWEST", tb, sizeof(tb)));
+    }
+    setRaw(c->hl1[2], b);
+    lv_obj_set_style_text_color(c->hl1[2], lv_color_hex(unread ? kColMt : kColMuted), 0);
+    if (unread) border2 = 0x5A4520;
+    if (best >= 0) {
+      char pv[64];
+      chatPreview(chats_[best], pv, sizeof(pv));
+      snprintf(b, sizeof(b), "%s \xC2\xB7 %s", chats_[best].name, pv);
+      setRaw(c->hl2[2], b);
+      shortWhen(chats_[best].ts, a, sizeof(a));
+      setRaw(c->hpill[2], a);
+    } else {
+      setText(c->hl2[2], "No messages yet");
+      setRaw(c->hpill[2], "");
+    }
+    lv_obj_set_style_text_color(c->hl2[2], lv_color_hex(best >= 0 ? 0xE8ECF2 : kColMuted), 0);
+  }
+  // GPS.
+  {
+    MapMarker m[1];
+    const bool fix = markers_ && markers_(m, 1) > 0 && m[0].kind == 0;
+    setText(c->hl1[3], fix ? "GPS fix" : "No GPS fix");
+    lv_obj_set_style_text_color(c->hl1[3], fix ? lv_color_white() : lv_color_hex(kColMuted), 0);
+    if (fix) {
+      snprintf(b, sizeof(b), "%.4f, %.4f", m[0].lat, m[0].lon);
+      setRaw(c->hl2[3], b);
+    } else {
+      setText(c->hl2[3], "Tap for the map");
+    }
+  }
+  // SOS.
+  setRaw(c->hl1[4], "SOS");
+  setText(c->hl2[4], sos ? "ACTIVE" : "asks first");
+  lv_obj_set_style_text_color(c->hl1[4], sos ? lv_color_white() : lv_color_hex(0xFFB4B4), 0);
+  lv_obj_set_style_text_color(c->hl2[4], lv_color_hex(sos ? 0xFFFFFF : 0xE59A9A), 0);
+  lv_obj_set_style_bg_color(c->hcard[4], lv_color_hex(sos ? 0xB3261E : 0x2A1416), 0);
+  // The trackball's frame.
+  for (int i = 0; i < kHomeTiles; ++i) {
+    const bool sel = tb_nav_ && !tab_focus_ && i == home_sel_;
+    uint32_t border = i == 4 ? 0x7A2E34 : kColLine;
+    if (i == 2) border = border2;
+    if (sel) border = 0x00FFFF;
+    lv_obj_set_style_border_color(c->hcard[i], lv_color_hex(border), 0);
+    lv_obj_set_style_border_width(c->hcard[i], sel ? 2 : 1, 0);
+  }
+}
+
+// The Chats list: 4 rows from chtop; the last row = "Manage channels".
+void AppUi::lvDrawChats() {
+  LvChat* c = lvc_;
+  const int n = chatsCollect();
+  const int rows = n + 1;  // + Manage channels
+  if (tb_nav_) {  // the trackball: keep the selection visible
+    if (chats_sel_ < c->chtop) c->chtop = chats_sel_;
+    if (chats_sel_ >= c->chtop + LvChat::kChRows) c->chtop = chats_sel_ - LvChat::kChRows + 1;
+  } else {
+    c->chtop = chats_scroll_;
+  }
+  if (c->chtop > rows - LvChat::kChRows) c->chtop = rows > LvChat::kChRows ? rows - LvChat::kChRows : 0;
+  if (c->chtop < 0) c->chtop = 0;
+  chats_scroll_ = c->chtop;
+  for (int r = 0; r < LvChat::kChRows; ++r) {
+    const int i = c->chtop + r;
+    lv_obj_t* row = c->chrow[r];
+    if (i >= rows) {
+      lv_obj_add_flag(row, LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_HIDDEN);
+    const bool sel = tb_nav_ && !tab_focus_ && i == chats_sel_;
+    lv_obj_set_style_bg_opa(row, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    if (i == n) {  // Manage channels
+      setRaw(c->chav[r], LV_SYMBOL_SETTINGS);
+      lv_obj_set_style_radius(c->chav[r], 8, 0);
+      lv_obj_set_style_bg_color(c->chav[r], lv_color_hex(kColTile), 0);
+      lv_obj_set_style_text_color(c->chav[r], lv_color_hex(kColMuted), 0);
+      setText(c->chname[r], "Manage channels");
+      lv_obj_set_style_text_color(c->chname[r], lv_color_hex(kColMuted), 0);
+      lv_obj_add_flag(c->chtag[r], LV_OBJ_FLAG_HIDDEN);
+      setRaw(c->chtime[r], "");
+      setText(c->chprev[r], "Add, join, scan, hide");
+      lv_obj_set_style_text_color(c->chprev[r], lv_color_hex(kColMuted), 0);
+      lv_obj_add_flag(c->chbadge[r], LV_OBJ_FLAG_HIDDEN);
+      continue;
+    }
+    const ChatRow& cr = chats_[i];
+    const bool mc = cr.net != 2;
+    const bool dm = cr.kind == 2 || cr.kind == 3 || (cr.kind < 0 && cr.conv[2] == 'd');
+    const uint32_t col = mc ? kColMc : kColMt, bg = mc ? 0x1B2A40 : 0x3A2A12;
+    // The avatar: a DM = a circle with initials in the network's color; a channel = a square with #.
+    char ini[8] = "#";
+    if (dm) {
+      int k = 0;
+      const char* nm = cr.name;
+      ini[k++] = nm[0] ? nm[0] : '?';
+      const char* sp = std::strchr(nm, ' ');
+      if (sp && sp[1] && uint8_t(sp[1]) < 0x80) ini[k++] = sp[1];
+      ini[k] = 0;
+      if (uint8_t(ini[0]) >= 0x80) snprintf(ini, sizeof(ini), "?");
+    }
+    setRaw(c->chav[r], ini);
+    lv_obj_set_style_radius(c->chav[r], dm ? LV_RADIUS_CIRCLE : 8, 0);
+    lv_obj_set_style_bg_color(c->chav[r], lv_color_hex(dm ? col : bg), 0);
+    lv_obj_set_style_text_color(c->chav[r], dm ? lv_color_black() : lv_color_hex(col), 0);
+    setRaw(c->chname[r], cr.name);
+    lv_obj_set_style_text_color(c->chname[r], cr.kind < 0 ? lv_color_hex(kColMuted) : lv_color_white(), 0);
+    lv_obj_clear_flag(c->chtag[r], LV_OBJ_FLAG_HIDDEN);
+    pillStyle(c->chtag[r], col, bg);
+    lv_obj_set_style_text_font(c->chtag[r], &dm_font_12, 0);
+    setRaw(c->chtag[r], mc ? "MC" : "MT");
+    char w[16];
+    shortWhen(cr.ts, w, sizeof(w));
+    setRaw(c->chtime[r], w);
+    char pv[64];
+    chatPreview(cr, pv, sizeof(pv));
+    if (pv[0]) setRaw(c->chprev[r], pv);
+    else setText(c->chprev[r], "No messages yet");
+    lv_obj_set_style_text_color(c->chprev[r], cr.unread ? lv_color_hex(0xE8ECF2) : lv_color_hex(kColMuted), 0);
+    if (cr.unread) {
+      char b[8];
+      snprintf(b, sizeof(b), "%lu", (unsigned long)(cr.unread > 99 ? 99 : cr.unread));
+      setRaw(c->chbadge[r], b);
+      lv_obj_clear_flag(c->chbadge[r], LV_OBJ_FLAG_HIDDEN);
+    } else {
+      lv_obj_add_flag(c->chbadge[r], LV_OBJ_FLAG_HIDDEN);
+    }
+  }
+}
+
+// Taps on a main screen's content (Home's cards, the Chats rows). y is the screen's y.
 bool AppUi::lvHomeTap(int x, int y) {
   LvChat* c = lvc_;
-  if (!c || !c->hscr) return true;
-  for (int i = 0; i < kHomeTiles; ++i) {
-    lv_area_t a;
-    lv_obj_get_coords(c->htile[i], &a);
-    // The gaps between the tiles count for the nearest tile (half a gap each way).
-    if (x >= a.x1 - kTileGap / 2 && x <= a.x2 + kTileGap / 2 && y >= a.y1 - kTileGap / 2 &&
-        y <= a.y2 + kTileGap / 2) {
-      home_sel_ = i;
-      openHomeTile(i);
+  if (!c) return true;
+  if (scr_ == ScrHome) {
+    for (int i = 0; i < kHomeTiles; ++i) {
+      lv_area_t a;
+      lv_obj_get_coords(c->hcard[i], &a);
+      if (x >= a.x1 - 3 && x <= a.x2 + 3 && y >= a.y1 - 3 && y <= a.y2 + 3) {
+        home_sel_ = i;
+        openHomeTile(i);
+        return true;
+      }
+    }
+    return true;
+  }
+  if (scr_ == ScrChats) {
+    for (int r = 0; r < LvChat::kChRows; ++r) {
+      if (lv_obj_has_flag(c->chrow[r], LV_OBJ_FLAG_HIDDEN)) continue;
+      lv_area_t a;
+      lv_obj_get_coords(c->chrow[r], &a);
+      if (y < a.y1 || y > a.y2) continue;
+      const int i = c->chtop + r;
+      if (i == n_chats_) switchTo(ScrChannels);  // Manage channels
+      else chatsOpen(i);
       return true;
     }
   }
   return true;
+}
+
+// Is y on the chat's quick-reply row (a sideways drag there scrolls the row)?
+bool AppUi::lvQuickRowAt(int y) const {
+  const LvChat* c = lvc_;
+  if (!c || lv_obj_has_flag(c->qrow, LV_OBJ_FLAG_HIDDEN)) return false;
+  lv_area_t a;
+  lv_obj_get_coords(c->qrow, &a);
+  return y >= a.y1 && y <= a.y2;
 }
 
 }  // namespace dm

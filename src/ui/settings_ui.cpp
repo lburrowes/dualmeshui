@@ -60,6 +60,8 @@ struct HelpText {
   const char* text;
 };
 const HelpText kHelp[] = {
+    {"quick_1", "Your own quick replies, shown above the input in a chat. A tap sends it; drag the row sideways to see them all. Empty = not shown."},
+    {"quick_position", "A quick reply that sends your GPS position (only shown with a GPS fix)."},
     {">status", "Shows radio, networks, time, WiFi, GPS, battery and received packets. Click to open; click again to go back."},
     {"meshcore_name", "Your name on the network: MeshCore's name and Meshtastic's long name. Example: DualMesh_Anna. Empty = DualMesh-XXXX."},
     {"meshtastic_short_name", "Meshtastic's short name, at most 4 chars, shown in lists and on maps. Example: GEEK. Empty = automatic."},
@@ -239,6 +241,13 @@ const SettingsUi::Def SettingsUi::kDefs[] = {
     {"!clear_chat", "Clear open chat", Type::Action, 0, 0, 0, 0, false, "(click twice)", GMessages},
     {"!clear_channels", "Clear chan. chats", Type::Action, 0, 0, 0, 0, false, "(click twice)", GMessages},
     {"sos_interval_min", "SOS interval, min", Type::Int, 2, 60, 1, 0, false, nullptr, GMessages},
+    // Quick replies in the chat (touch-first UI, 12 Dec 2026): Alt+1..5 or a tap sends one. Empty = not shown.
+    {"quick_1", "Quick reply 1", Type::Text, 0, 40, 0, 0, false, "(not shown)", GMessages},
+    {"quick_2", "Quick reply 2", Type::Text, 0, 40, 0, 0, false, "(not shown)", GMessages},
+    {"quick_3", "Quick reply 3", Type::Text, 0, 40, 0, 0, false, "(not shown)", GMessages},
+    {"quick_4", "Quick reply 4", Type::Text, 0, 40, 0, 0, false, "(not shown)", GMessages},
+    {"quick_5", "Quick reply 5", Type::Text, 0, 40, 0, 0, false, "(not shown)", GMessages},
+    {"quick_position", "Position button", Type::Bool, 0, 1, 1, 0, false, nullptr, GMessages},
     {"screen_brightness", "Brightness", Type::Int, 1, 16, 1, 0, false, nullptr, GScreen},
     {"screen_timeout_s", "Off after, sec", Type::Int, 0, 600, 5, 0, false, "never", GScreen},
     {"screen_timeout_usb", "Off on USB too", Type::Bool, 0, 1, 1, 0, false, nullptr, GScreen},

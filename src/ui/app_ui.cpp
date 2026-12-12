@@ -159,7 +159,23 @@ void AppUi::tick() {
       if (!td_drag_ && (dy > kDragStartPx || dy < -kDragStartPx || x - td_x_ > kDragStartPx ||
                         td_x_ - x > kDragStartPx))
         td_drag_ = true;
-      if (td_drag_ && scr_ == ScrChat) {
+      const bool qdrag = scr_ == ScrChat && lvQuickRowAt(td_y_);  // the quick replies scroll sideways
+      if (td_drag_ && qdrag) {
+        quick_scroll_ -= x - td_last_x_;
+        dirty_ = true;
+      }
+      if (td_drag_ && scr_ == ScrChats && !panelOn()) {  // the Chats list follows the finger, a row at a time
+        tb_nav_ = false;
+        td_acc_ += y - td_last_y_;
+        while (td_acc_ >= kChatsRowPx || td_acc_ <= -kChatsRowPx) {
+          const int step = td_acc_ > 0 ? 1 : -1;
+          td_acc_ -= step * kChatsRowPx;
+          chats_scroll_ -= step;  // finger up = further down the list
+          if (chats_scroll_ < 0) chats_scroll_ = 0;
+          dirty_ = true;
+        }
+      }
+      if (td_drag_ && scr_ == ScrChat && !qdrag) {
         // Finger down = older messages come into view (as on a phone).
         td_acc_ += y - td_last_y_;
         while (td_acc_ >= kChatStepPx || td_acc_ <= -kChatStepPx) {
@@ -174,7 +190,7 @@ void AppUi::tick() {
         set_scroll_ -= y - td_last_y_;
         dirty_ = true;
       }
-      if (td_drag_ && scr_ == ScrMap && map_ && !menu_open_ && td_y_ >= kHeaderH) {  // not from the header
+      if (td_drag_ && scr_ == ScrMap && map_ && !menu_open_ && td_y_ >= kStatH && td_y_ < 240 - kNavH) {  // not from the bars
         // The map follows the finger (as on a phone).
         const int mx = td_last_x_ - x, my = td_last_y_ - y;
         if (mx || my) {
@@ -261,7 +277,7 @@ void AppUi::tick() {
   }
   if (store_ && store_->version() != seen_version_) {
     seen_version_ = store_->version();
-    if (scr_ == ScrChat || scr_ == ScrContacts || scr_ == ScrHome) dirty_ = true;
+    if (scr_ == ScrChat || scr_ == ScrContacts || scr_ == ScrHome || scr_ == ScrChats) dirty_ = true;
   }
   if (note_[0] && t - note_ms_ > 4000) {
     note_[0] = 0;
@@ -345,20 +361,17 @@ void AppUi::handleKey(char c) {
     goHome();
     return;
   }
-  if (scr_ == ScrHome) {  // Home: one key per tile (C N M R S), Enter = the trackball's tile
-    const char k = char(uint8_t(c) & 0x7F);
-    static const char kKeys[kHomeTiles] = {'c', 'n', 'm', 'r', 0, 's'};
+  if (scr_ == ScrHome) {  // Home: C Chats, N Contacts, M Map, S Settings; Enter = the trackball's item
+    const char k = char(uint8_t(c) & 0x7F) | 0x20;
     if (c == '\r' || c == '\n') {
       openHomeTile(home_sel_);
       return;
     }
     if (uint8_t(c) & Keyboard::kAltFlag) return;
-    for (int i = 0; i < kHomeTiles; ++i)
-      if (kKeys[i] && (k == kKeys[i] || k == kKeys[i] - 32)) {
-        home_sel_ = i;
-        openHomeTile(i);
-        return;
-      }
+    if (k == 'c') navGo(0);
+    else if (k == 'n') navGo(1);
+    else if (k == 'm') navGo(3);
+    else if (k == 's') navGo(4);
     return;
   }
   if (uint8_t(c) & Keyboard::kAltFlag) {  // Alt + letter: a symbol, only where text is typed
@@ -405,6 +418,8 @@ void AppUi::handleKey(char c) {
       send();
     } else if (scr_ == ScrContacts && contactRows() > 0) {
       openContact(sel_);
+    } else if (scr_ == ScrChats) {
+      chatsOpen(chats_sel_);
     }
     return;
   }
@@ -420,12 +435,19 @@ void AppUi::handleKey(char c) {
       goBack();
     } else if (typing_) {
       typing_ = false;  // backspace in an empty line cancels
+    } else if (scr_ == ScrChats) {
+      goHome();
     } else if (scr_ == ScrContacts && contactRows() > 0) {
       deleteContact(sel_);  // twice = delete (the user's wish 17 Nov 2026)
     }
     return;
   }
   if (uint8_t(c) < 0x20) return;  // other control characters are ignored
+  if (scr_ == ScrChats && !typing_) {  // typing in Chats: write to the selected conversation
+    chatsCollect();
+    if (chats_sel_ >= n_chats_ || chats_[chats_sel_].kind < 0) return;
+    chatsOpen(chats_sel_);
+  }
   if (!typing_) {
     if (scr_ == ScrContacts && contactRows() > 0) openContact(sel_);  // write a DM
     else if (scr_ != ScrChat) switchTo(ScrChat);  // type to the open conversation
@@ -827,7 +849,8 @@ void AppUi::switchTo(Screen s) {
   panel_from_home_ = false;
   if (s != prev || s != ScrSettings) panel_ = nullptr;  // a panel belongs to its tab (Settings/Map)
   menu_open_ = false;                      // the gear menu belongs to the open conversation
-  if (s == ScrChat && prev != ScrChat) chat_parent_ = prev == ScrContacts ? ScrContacts : ScrChannels;
+  if (s == ScrChat && prev != ScrChat)
+    chat_parent_ = prev == ScrContacts ? ScrContacts : prev == ScrChannels ? ScrChannels : ScrChats;
   if (prev == ScrChat && s != ScrChat) {  // out of the chat: typed text becomes a draft
     draftSave();
     emo_open_ = false;
@@ -835,7 +858,8 @@ void AppUi::switchTo(Screen s) {
   }
   scr_ = s;
   if (scr_ == ScrChat) draftLoad();
-  if (scr_ == ScrContacts) refreshContacts();
+  if (scr_ == ScrChat && prev != ScrChat) quick_scroll_ = 0;  // the quick replies start at the first
+  if (scr_ == ScrContacts || scr_ == ScrChats || scr_ == ScrHome) refreshContacts();
   // The first time the map is opened: start at own position if the GPS knows it (otherwise at the
   // first map pack's center).
   static bool map_opened = false;
@@ -883,6 +907,8 @@ void AppUi::headerBack() {
     openPanel(nullptr);
   } else if (scr_ == ScrChat) {
     goBack();
+  } else if (scr_ == ScrChannels) {
+    switchTo(ScrChats);  // channel management is a page under Chats
   } else if (scr_ == ScrSettings && menu_ && menu_->touchBack()) {
     // one level back inside Settings (text edit -> picker -> page -> the category home)
   } else {
@@ -890,19 +916,184 @@ void AppUi::headerBack() {
   }
 }
 
+// Home's dashboard (12 Dec 2026): 0 MeshCore card, 1 Meshtastic card, 2 the newest message, 3 GPS, 4 SOS.
 void AppUi::openHomeTile(int i) {
   dirty_ = true;
   switch (i) {
-    case 0: switchTo(ScrChannels); break;
+    case 0:
+    case 1:  // a network card: its settings page
+      if (menu_) menu_->showHome(), menu_->touchTile(i);  // tiles 0/1 = MeshCore/Meshtastic
+      switchTo(ScrSettings);
+      break;
+    case 2: {  // the newest message: unread first, else the latest conversation
+      const int n = chatsCollect();
+      int best = -1;
+      for (int k = 0; k < n && best < 0; ++k)
+        if (chats_[k].unread && chats_[k].kind >= 0) best = k;
+      for (int k = 0; k < n && best < 0; ++k)
+        if (chats_[k].ts && chats_[k].kind >= 0) best = k;
+      if (best >= 0) chatsOpen(best);
+      else navGo(0);
+      break;
+    }
+    case 3: switchTo(ScrMap); break;
+    case 4: sosAsk(); break;
+    default: break;
+  }
+}
+
+// ---------------------------------------------------------------- the bottom bar (12 Dec 2026)
+int AppUi::navItem() const {
+  switch (scr_) {
+    case ScrChats: return 0;
+    case ScrContacts: return 1;
+    case ScrHome: return 2;
+    case ScrMap: return 3;
+    case ScrSettings: return 4;
+    default: return -1;
+  }
+}
+
+bool AppUi::topLevel() const {
+  if (panelOn() || sos_confirm_ || upd_notice_) return false;
+  switch (scr_) {
+    case ScrHome:
+    case ScrChats:
+    case ScrMap: return true;
+    case ScrContacts: return !typing_;
+    case ScrSettings: return menu_ && menu_->atHome();
+    default: return false;
+  }
+}
+
+void AppUi::navGo(int item) {
+  tab_focus_ = false;
+  menu_open_ = false;
+  dirty_ = true;
+  switch (item) {
+    case 0: switchTo(ScrChats); break;
     case 1: switchTo(ScrContacts); break;
-    case 2: switchTo(ScrMap); break;
-    case 3:  // Radio and Settings: the category home, MeshCore and Meshtastic on top (Status is a tile)
-    case 5:
+    case 2: switchTo(ScrHome); break;
+    case 3: switchTo(ScrMap); break;
+    case 4:
       if (menu_) menu_->showHome();
       switchTo(ScrSettings);
       break;
-    case 4: sosAsk(); break;
     default: break;
+  }
+}
+
+// ---------------------------------------------------------------- the Chats list (12 Dec 2026)
+// The conversations with messages (newest first, from MsgStore::recent), then the channels that have
+// none yet. Each row knows how to open itself: a channel by index, a DM by contact or node.
+int AppUi::chatsCollect() {
+  if (!chats_) chats_ = static_cast<ChatRow*>(heap_caps_calloc(kChatRows, sizeof(ChatRow), MALLOC_CAP_SPIRAM));
+  if (!chats_ || !store_) return n_chats_ = 0;
+  if (!last_contacts_ms_ || millis() - last_contacts_ms_ > 5000) refreshContacts();
+  static MsgStore::Recent rec[MsgStore::kMaxConvs];
+  const int nr = store_->recent(rec, MsgStore::kMaxConvs);
+  int n = 0;
+  auto findChannel = [&](const char* conv, ChatRow& r) {
+    if (node_)
+      for (int i = 0; i < node_->channelCount(); ++i) {
+        ChannelDetails cd;
+        char id[20];
+        if (!node_->channelAt(i, cd)) continue;
+        McNode::channelConvId(cd.channel, id, sizeof(id));
+        if (std::strcmp(id, conv) != 0) continue;
+        snprintf(r.name, sizeof(r.name), "%s%s", cd.name[0] == '#' ? "" : "#", cd.name);
+        r.kind = 0;
+        r.idx = i;
+        return;
+      }
+    if (scan_)
+      for (int i = 0; i < scan_->mtChannelCount(); ++i)
+        if (std::strcmp(scan_->mtChannel(i).conv, conv) == 0) {
+          snprintf(r.name, sizeof(r.name), "%s", scan_->mtChannel(i).name);
+          r.kind = 1;
+          r.idx = i;
+          return;
+        }
+  };
+  for (int k = 0; k < nr && n < kChatRows; ++k) {
+    ChatRow& r = chats_[n];
+    r = ChatRow();
+    snprintf(r.conv, sizeof(r.conv), "%s", rec[k].conv);
+    snprintf(r.who, sizeof(r.who), "%s", rec[k].who);
+    snprintf(r.text, sizeof(r.text), "%s", rec[k].text);
+    r.ts = rec[k].ts;
+    r.unread = rec[k].unread;
+    r.net = rec[k].net;
+    r.out = rec[k].out;
+    r.kind = -1;
+    const char* c = r.conv;
+    if (std::strncmp(c, "mcc_", 4) == 0 || std::strncmp(c, "mtc_", 4) == 0) {
+      findChannel(c, r);
+    } else if (std::strncmp(c, "mcd_", 4) == 0) {
+      for (int i = 0; i < n_contacts_; ++i) {
+        char id[20];
+        McNode::dmConvId(contacts_[i].id.pub_key, id, sizeof(id));
+        if (std::strcmp(id, c) != 0) continue;
+        snprintf(r.name, sizeof(r.name), "%s", contacts_[i].name);
+        r.kind = 2;
+        r.idx = i;
+        break;
+      }
+    } else if (std::strncmp(c, "mtd_", 4) == 0 && mt_) {
+      for (int i = 0; i < mt_->count(); ++i) {
+        char id[20];
+        MtNode::dmConvId(mt_->at(i).num, id, sizeof(id));
+        if (std::strcmp(id, c) != 0) continue;
+        mt_->nameOf(mt_->at(i).num, r.name, sizeof(r.name));
+        r.kind = 3;
+        r.num = mt_->at(i).num;
+        break;
+      }
+    }
+    if (r.kind < 0) snprintf(r.name, sizeof(r.name), "%s", r.who[0] ? r.who : c + 4);  // no longer known
+    ++n;
+  }
+  // The channels without messages (so every channel can be opened from here).
+  auto addChannel = [&](const char* conv, const char* name, int kind, int idx) {
+    for (int k = 0; k < n; ++k)
+      if (std::strcmp(chats_[k].conv, conv) == 0) return;
+    if (n >= kChatRows) return;
+    ChatRow& r = chats_[n++];
+    r = ChatRow();
+    snprintf(r.conv, sizeof(r.conv), "%s", conv);
+    snprintf(r.name, sizeof(r.name), "%s", name);
+    r.net = kind == 0 ? 1 : 2;
+    r.kind = int8_t(kind);
+    r.idx = idx;
+  };
+  if (node_ && (!chan_ || chan_->mcOn()))
+    for (int i = 0; i < node_->channelCount(); ++i) {
+      ChannelDetails cd;
+      char id[20], nm[40];
+      if (!node_->channelAt(i, cd)) continue;
+      McNode::channelConvId(cd.channel, id, sizeof(id));
+      snprintf(nm, sizeof(nm), "%s%s", cd.name[0] == '#' ? "" : "#", cd.name);
+      addChannel(id, nm, 0, i);
+    }
+  if (scan_ && (!chan_ || chan_->mtOn()))
+    for (int i = 0; i < scan_->mtChannelCount(); ++i) addChannel(scan_->mtChannel(i).conv, scan_->mtChannel(i).name, 1, i);
+  n_chats_ = n;
+  if (chats_sel_ >= n) chats_sel_ = n ? n - 1 : 0;
+  return n;
+}
+
+void AppUi::chatsOpen(int i) {
+  if (i < 0 || i >= n_chats_ || !chats_) return;
+  const ChatRow& r = chats_[i];
+  chats_sel_ = i;
+  switch (r.kind) {
+    case 0: openChannel(0, r.idx); break;
+    case 1: openChannel(1, r.idx); break;
+    case 2:
+      if (r.idx < n_contacts_) openDm(contacts_[r.idx]);
+      break;
+    case 3: openMtDm(r.num); break;
+    default: notify("No longer in your contacts"); break;
   }
 }
 
@@ -923,12 +1114,21 @@ void AppUi::sosAsk() {
 // Quick replies (the chat's row above the input): fixed texts in the UI language, and the last one is
 // the own GPS position (only when the GPS has a fix). Sent only on a tap, as if typed.
 bool AppUi::quickText(int i, char* out, size_t n) {
-  static const char* const kTexts[kQuick - 1] = {"OK", "On my way", "Where?"};
+  // Your own texts (Settings > Messages > Quick reply 1-5; empty = not shown). Without a settings menu
+  // (no SD card): three built-in ones in the UI language.
+  static const char* const kDefaults[kQuick - 1] = {"OK", "On my way", "Where are you?", "", ""};
   if (i >= 0 && i < kQuick - 1) {
+    if (menu_) {
+      char key[12];
+      snprintf(key, sizeof(key), "quick_%d", i + 1);
+      snprintf(out, n, "%s", menu_->edited(key));
+      return out[0] != 0;
+    }
     char buf[64];
-    snprintf(out, n, "%s", i18n::tr(kTexts[i], buf, sizeof(buf)));  // tr returns the key itself if untranslated
-    return true;
+    snprintf(out, n, "%s", i18n::tr(kDefaults[i], buf, sizeof(buf)));  // tr returns the key itself if untranslated
+    return out[0] != 0;
   }
+  if (i == kQuick - 1 && menu_ && std::strcmp(menu_->edited("quick_position"), "0") == 0) return false;
   if (i == kQuick - 1 && markers_) {
     MapMarker m[1];
     if (markers_(m, 1) > 0 && m[0].kind == 0) return geo::formatLoc(out, n, m[0].lat, m[0].lon) > 0;
@@ -1168,25 +1368,34 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     }
     return;
   }
-  if (scr_ == ScrHome) {  // Home: the trackball moves between the 3 x 2 tiles, click opens
+  if ((scr_ == ScrHome || scr_ == ScrChats) && !tab_focus_ && !panelOn()) {
+    // Home: the trackball moves through the dashboard's items; Chats: through the conversations.
+    // Up from the first = the bottom bar's layer (left/right changes the screen).
+    int& sel = scr_ == ScrHome ? home_sel_ : chats_sel_;
+    const int n = scr_ == ScrHome ? kHomeTiles : chatsCollect();
     const int dzh = set_.deadzone < 1 ? 1 : set_.deadzone;
+    int step = 0;
     if (acc_x_ >= dzh * pps || acc_x_ <= -dzh * pps) {
-      const int dir = acc_x_ > 0 ? 1 : -1;
+      step = acc_x_ > 0 ? 1 : -1;
       acc_x_ = 0;
       lockAxis(1);
-      const int col = home_sel_ % 3 + dir;
-      if (col >= 0 && col < 3) home_sel_ += dir;
-      dirty_ = true;
     }
     while (acc_y_ >= pps || acc_y_ <= -pps) {
-      const int step = acc_y_ > 0 ? 1 : -1;
-      acc_y_ -= step * pps;
+      step += acc_y_ > 0 ? 1 : -1;
+      acc_y_ -= (acc_y_ > 0 ? 1 : -1) * pps;
       lockAxis(2);
-      const int row = home_sel_ / 3 + step;
-      if (row >= 0 && row < 2) home_sel_ += step * 3;
+    }
+    if (step) {
+      if (step < 0 && sel <= 0) tab_focus_ = true;
+      sel += step;
+      if (sel >= n) sel = n ? n - 1 : 0;
+      if (sel < 0) sel = 0;
       dirty_ = true;
     }
-    if (e.click) openHomeTile(home_sel_);
+    if (e.click && !tab_focus_) {
+      if (scr_ == ScrHome) openHomeTile(home_sel_);
+      else chatsOpen(chats_sel_);
+    }
     return;
   }
   // In the menu left/right is used to change a value or to choose Save/Cancel.
@@ -1235,10 +1444,10 @@ void AppUi::handleTrackball(const TrackballEvent& e) {
     const int dir = acc_x_ > 0 ? 1 : -1;
     lockAxis(1);
     acc_x_ = 0;
-    if (tab_focus_ && dir < 0 && scr_ == kFirstTab) {
-      goHome();  // left from the first tab: Home
-    } else if (tab_focus_) {
-      switchTo(Screen(kFirstTab + (scr_ - kFirstTab + kTabs + dir) % kTabs));
+    if (tab_focus_) {  // the bottom bar's layer: left/right = the next screen in the bar
+      const int cur = navItem() < 0 ? 2 : navItem();
+      const int nx = cur + dir;
+      if (nx >= 0 && nx < kNavItems) navGo(nx);
       tab_focus_ = true;
     } else if (scr_ == ScrChat) {
       if (dir < 0) goBack();
@@ -1327,8 +1536,7 @@ void AppUi::draw(bool force) {
   else if (upd_notice_) updNoticeView(pview_);
   else if (panelOn()) panel_->view(pview_, kPanelRows);  // also a panel over the map
   else if (scr_ == ScrStatus) status_panel_.view(pview_, kPanelRows);
-  if (scr_ == ScrHome && !lv_panel_) lvDrawHome();  // Home has its own LVGL screen
-  else lvDrawChat(force);
+  lvDrawChat(force);  // (Home is a main screen in the same LVGL screen since 12 Dec 2026)
   lvport::handle();
   const uint32_t us = micros() - t_draw;
   if (us > max_draw_us_) max_draw_us_ = us;
@@ -1338,7 +1546,7 @@ void AppUi::takeUiStats(uint32_t& draw_us, uint32_t& lv_us, const char*& screen)
   draw_us = max_draw_us_;
   lv_us = max_lv_us_;
   max_draw_us_ = max_lv_us_ = 0;
-  static const char* names[ScrCount] = {"Status", "Chat", "Channel", "Contact", "Map", "Settings", "Home"};  // as Screen
+  static const char* names[ScrCount] = {"Status", "Chat", "Channel", "Contact", "Map", "Settings", "Home", "Chats"};  // as Screen
   screen = sos_confirm_ ? "SOS confirmation" : (panel_ ? panel_->title() : names[scr_]);
 }
 

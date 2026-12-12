@@ -46,8 +46,11 @@ namespace dm {
 class AppUi {
  public:
   static constexpr int kHeaderH = 36;  // the header (back button + title), replaces the 22 px tab bar
-  static constexpr int kHomeTiles = 6;  // Home: Channels, Contacts, Map, Radio, SOS, Settings
-  static constexpr int kQuick = 4;      // quick replies in the chat (the last one = own location)
+  // The main screens (Home, Chats, Contacts, Map, the Settings home) have a thin status bar on top and
+  // the bottom bar (12 Dec 2026); a conversation, a settings page or a subscreen has the header instead.
+  static constexpr int kStatH = 22, kNavH = 40, kNavItems = 5, kChatsRowPx = 44;
+  static constexpr int kHomeTiles = 5;  // Home's dashboard: MeshCore, Meshtastic, newest message, GPS, SOS
+  static constexpr int kQuick = 6;      // quick replies: quick_1..quick_5 (Settings) + the own position
   using StatusViewFn = void (*)(PanelView& v);  // Status as LVGL rows (all; the panel scrolls)
   struct Settings {
     uint8_t sensitivity = 5;  // 1..10 (spec: standard 5)
@@ -145,7 +148,8 @@ class AppUi {
  private:
   // The tabs are ScrChannels..ScrSettings in that order (Channel | Contact | Map | Settings).
   // ScrHome (the start screen) is after the tabs, so kFirstTab..ScrSettings stay the four tabs.
-  enum Screen : uint8_t { ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrHome, ScrCount };
+  // ScrChats (12 Dec 2026): channels and DMs in one list with the last message (the bottom bar's Chats).
+  enum Screen : uint8_t { ScrStatus, ScrChat, ScrChannels, ScrContacts, ScrMap, ScrSettings, ScrHome, ScrChats, ScrCount };
   // Kortet (fase 7).
   MapView* map_ = nullptr;
   MapMarkersFn markers_ = nullptr;
@@ -268,6 +272,33 @@ class AppUi {
   int (*battery_fn_)() = nullptr;
   void goHome();
   void headerBack();
+  void navGo(int item);                 // the bottom bar: 0 Chats, 1 Contacts, 2 Home, 3 Map, 4 Settings
+  int navItem() const;                  // the bar's item for the current screen (-1 = none)
+  bool topLevel() const;                // a main screen: status bar + bottom bar
+  // The Chats list: built from MsgStore::recent() + every channel; rows resolve to a target.
+ public:
+  struct ChatRow {
+    char conv[20];
+    char name[32];
+    char who[24];
+    char text[48];
+    uint32_t ts, unread;
+    uint8_t net;   // 1 MeshCore, 2 Meshtastic
+    int8_t kind;   // 0 MC channel, 1 MT channel, 2 MC DM, 3 MT DM, -1 unknown (cannot open)
+    bool out;
+    int idx;       // channel / contact index
+    uint32_t num;  // Meshtastic node
+  };
+
+ private:
+  static constexpr int kChatRows = 80;
+  ChatRow* chats_ = nullptr;            // PSRAM
+  int n_chats_ = 0, chats_sel_ = 0, chats_scroll_ = 0, quick_scroll_ = 0;
+  int chatsCollect();
+  void chatsOpen(int i);
+  void lvDrawChats();
+  void lvDrawNav();
+  bool lvQuickRowAt(int y) const;
   void openHomeTile(int i);
   void sosAsk();                        // SOS tile: the same confirmation as holding the trackball
   bool quickText(int i, char* out, size_t n);  // false = not available (no GPS for the location)

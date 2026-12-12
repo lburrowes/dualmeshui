@@ -181,6 +181,12 @@ class SettingsUi {
   SdStore* store_ = nullptr;
   SavedFn on_saved_ = nullptr;
   ActionFn on_action_ = nullptr;
+
+ public:
+  // Run a menu action from elsewhere in the UI (e.g. the chat's "Send advert"); nullptr = none set.
+  const char* runAction(const char* key) { return on_action_ ? on_action_(key) : nullptr; }
+
+ private:
   CheckFn on_check_ = nullptr;
   SecretFn on_secret_ = nullptr;
   int armed_ = -1;          // action waiting for a second click
