@@ -125,14 +125,27 @@ created with `--latest=false`) and are listed in `maps/index.txt`.
 
 ## Usage
 
-- **Tabs:** Channel | Contact | Map | Settings. The cursor starts in the list: up above the top
-  row goes to the tab bar, where left/right chooses a tab and down/click goes in. In the list,
-  right/click/Enter opens (a channel or contact opens the chat); left or Backspace goes back.
-  Tapping the screen works too.
+- **Home and the bottom bar (touch first):** the start screen shows MeshCore and Meshtastic (tap a
+  card for its settings), the newest message (tap to open it), GPS (tap for the map) and SOS. The
+  bottom bar on the main screens switches between **Chats | Contacts | Home | Map | Settings**, with
+  unread badges. The thin bar at the top shows the screen, MC/MT, GPS, battery and time; a
+  conversation or a settings page has a header with a back button instead. On Home, the keys
+  C N M S open Chats, Contacts, Map and Settings, and Alt+H goes Home from anywhere.
+- **Chats:** every channel and DM in one list, newest first, with the last message and unread
+  count. One tap opens a conversation; drag to scroll. The last row, *Manage channels*, adds, joins,
+  scans and hides channels.
+- **Trackball:** moves through lists and Home's cards, click opens. Up from the top of a list
+  reaches the bottom bar, where left/right changes the screen. Backspace goes back.
 - **Chat:** just start typing, Enter sends. If you go back with text in the field, it is kept as
   a draft for that conversation. Your messages are on the right in green, others on the left
   with the sender in the contact's colour. DMs are shown as bubbles. Tap someone else's message
   in a channel to mention the sender (@-mention).
+- **Quick replies:** with an empty input field, a row of replies sits above it; one tap sends.
+  Set your own under Settings > Messages > *Quick reply 1-5*, plus a button that sends your GPS
+  position. Drag the row sideways if they do not all fit.
+- **Delivery:** DMs show *sent*, *delivered* or *FAILED*. A Meshtastic DM that another node was
+  heard repeating, but whose receipt never came back, shows *sent to mesh*. A MeshCore DM without
+  a receipt shows a hint (the other node may not have you as a contact) and a **Send advert** button.
 - **Emojis:** tap 😀 in front of the input field or press the Mic key; pick with the trackball or
   by touch. Colour emojis are also shown in received messages.
 - **Special characters:** they follow the screen language. In Danish, type `a` and pick å or æ in
@@ -162,8 +175,11 @@ created with `--latest=false`) and are listed in `maps/index.txt`.
   (`geocache_visits.txt`) for upload.
 - **SOS:** hold the trackball click for 5 s and confirm with Enter. Sends your position on both
   networks until it is stopped again. Not a replacement for emergency services (112/911).
-- **Settings:** everything is under Settings, grouped by subject (WiFi, Bluetooth, GPS, Map,
-  MeshCore, Meshtastic, MQTT, Screen …). Changes take effect after **Save**.
+- **Settings:** a home with large cards for MeshCore and Meshtastic and tiles for every group
+  (Status, Profile, Messages, Screen, WiFi, GPS, Bluetooth, Map, MQTT, Keyboard, System). A group
+  page has switches, − / + steppers, segmented choices and pickers with search, all for touch;
+  ↻ marks a change that restarts the radio. Changes take effect after **Save** in the bar at the
+  bottom.
 - **Language:** English by default; Danish is chosen under Settings > System > "Language"
   (shown as "Sprog" in Danish). More languages can be put on the SD card as `/dualmesh/lang/<id>.txt` (same
   format as `lang/en.txt`).
@@ -273,7 +289,9 @@ python tools/maps/make_map.py --bbox 8.0,54.5,15.25,57.8 --zoom 0-15 --name Danm
 ```
 
 Denmark at zoom 0-15 takes about 1.65 GB (keep packs under 2 GB). Copy it over with the USB
-drive.
+drive. Only packs with **PNG raster tiles** are shown; most `.pmtiles` downloads (Protomaps,
+OpenMapTiles) are vector tiles and are skipped (the debug log says `only PNG tiles are supported`),
+so make the pack with `make_map.py`.
 
 **New MeshCore presets without new firmware:** put a text file `/dualmesh/meshcore/presets.txt`
 on the card with one preset per line (`#` = comment):
