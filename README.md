@@ -1,7 +1,7 @@
 # DualMesh (UI update Edition!!)
 # one handheld, both mesh networks
 
-User this Launcher to run all the builds on one device...
+Use this Launcher below to run all the builds on one device...
 
 1
 Install Launcher first
