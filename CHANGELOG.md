@@ -5,6 +5,12 @@ top. A release is only built when its version has a section here (`tools/release
 
 ## [0.1.12] - unreleased
 
+### Fixed
+- Meshtastic DMs: a message that another node was heard repeating, but whose receipt (ACK) never
+  came back, now shows "sent to mesh" instead of "FAILED", as the Meshtastic app does. The debug log
+  says `SENT TO MESH (relayed, but no ACK)`. Only a DM that nobody was heard repeating after
+  3 attempts is FAILED.
+
 ### Added
 - Home: the new start screen with six large tiles (Channels, Contacts, Map, Radio, SOS, Settings),
   a status line (time, MeshCore/Meshtastic on or off, battery) and unread counts on the tiles. Tap a

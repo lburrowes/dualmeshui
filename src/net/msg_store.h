@@ -20,7 +20,9 @@ namespace dm {
 
 struct Msg {
   enum Kind : uint8_t { ChannelIn, ChannelOut, DirectIn, DirectOut };
-  enum Status : uint8_t { None, Queued, Delivered, Failed };
+  // Relayed (12 Dec 2026): a Meshtastic DM heard repeated by another node, but no ACK from the
+  // recipient (Meshtastic's "implicit ACK"; the app shows it as reached the mesh, not as failed).
+  enum Status : uint8_t { None, Queued, Delivered, Failed, Relayed };
   uint32_t rx_ms = 0;     // millis() when it came in / was sent (0 = loaded from SD)
   uint32_t ts = 0;        // unix time (0 = the clock was not set)
   uint32_t seq = 0;       // sequence number (for status updates of sent DMs)

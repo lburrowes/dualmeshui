@@ -1116,6 +1116,7 @@ void AppUi::lvRebuildMsgs() {
     char stb[24];
     const char* st = i18n::tr(m.status == Msg::Delivered ? "  delivered"
                               : m.status == Msg::Failed  ? "  FAILED"
+                              : m.status == Msg::Relayed ? "  sent to mesh"
                               : m.status == Msg::Queued  ? "  sent"
                                                          : "",
                               stb, sizeof(stb));

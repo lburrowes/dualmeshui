@@ -200,7 +200,8 @@ static bool parseLine(char* line, Msg& m) {
   if (k < 6) return false;
   m.ts = std::strtoul(f[0], nullptr, 10);
   m.kind = Msg::Kind(std::atoi(f[1]) & 3);
-  m.status = Msg::Status(std::atoi(f[2]) & 3);
+  m.status = Msg::Status(std::atoi(f[2]) & 7);
+  if (m.status > Msg::Relayed) m.status = Msg::None;
   m.hops = uint8_t(std::atoi(f[3]));
   snprintf(m.peer, sizeof(m.peer), "%s", f[4]);
   snprintf(m.text, sizeof(m.text), "%s", f[5]);

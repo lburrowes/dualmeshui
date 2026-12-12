@@ -145,6 +145,7 @@ No maps on the SD card.\n\nPut a .pmtiles file in /dualmesh/maps/ (e.g. with Set
 No messages in this conversation yet	Ingen beskeder endnu i denne samtale
   delivered	  leveret
   FAILED	  FEJL
+  sent to mesh	  sendt til mesh
   sent	  sendt
 %.*s	%.*s
 !%s	!%s

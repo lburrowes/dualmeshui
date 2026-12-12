@@ -1438,10 +1438,13 @@ int MtNode::sendDm(uint32_t to, const char* text) {
 }
 
 void MtNode::dmFinal(PendingDm& p, bool delivered, const char* why) {
-  if (store_ && p.seq) store_->setStatus(p.seq, delivered ? Msg::Delivered : Msg::Failed, true);
-  if (!delivered && phone_) phone_->onSendFailed(p.id, 5);  // MAX_RETRANSMIT
+  // Heard relayed but no ACK: "sent to mesh", as Meshtastic's implicit ACK (not FAILED). The phone
+  // already got the implicit ACK when the relay was heard, so it gets no failure either.
+  const bool mesh = !delivered && p.relayed;
+  if (store_ && p.seq) store_->setStatus(p.seq, delivered ? Msg::Delivered : mesh ? Msg::Relayed : Msg::Failed, true);
+  if (!delivered && !mesh && phone_) phone_->onSendFailed(p.id, 5);  // MAX_RETRANSMIT
   DLOG.printf("[MT] DM %08lx to !%08lx: %s (%s)\n", (unsigned long)p.id, (unsigned long)p.to,
-              delivered ? "DELIVERED" : "FAILED", why);
+              delivered ? "DELIVERED" : mesh ? "SENT TO MESH" : "FAILED", why);
   p = PendingDm{};
 }
 

@@ -162,6 +162,7 @@ Send
 No messages in this conversation yet	Ingen beskeder endnu i denne samtale
   delivered	  leveret
   FAILED	  FEJL
+  sent to mesh	  sendt til mesh
   sent	  sendt
 %.*s	
 !%s	

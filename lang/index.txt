@@ -1,2 +1,2 @@
 # DualMesh languages for Settings > System > Get languages. Each line: <id> <version> <name>. The file is <id>.txt in the same folder (made by tools/gen_lang.py).
-da c39e27cd Dansk
+da 965f6d47 Dansk
