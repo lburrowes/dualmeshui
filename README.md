@@ -1,6 +1,22 @@
-# DualMesh – one handheld, both mesh networks
+# DualMesh (UI update Edition!!)
+# one handheld, both mesh networks
 
-**English** | [Dansk](README.da.md)
+User this Launcher to run all the builds on one device...
+
+1
+Install Launcher first
+Flash bmorcelli's Launcher to your TDeck, following its own installer at (http://bmorcelli.github.io/Launcher).
+
+2
+Add the BIN image
+Laydown the app image for your Tdeck, then install it from Launcher (via its web UI / OTA, or copy the .bin to your SD card).
+
+3
+Launch BIN image
+
+
+
+**English**
 
 [![Latest release](https://img.shields.io/github/v/release/geekgarage/dualmesh?label=release)](https://github.com/geekgarage/dualmesh/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
